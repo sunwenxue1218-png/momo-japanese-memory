@@ -227,4 +227,24 @@ describe('kitchen browser flow', () => {
     expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
     expect(root.textContent).toContain('一');
   });
+
+  it('studies all ten PDF sentences with reading, meaning and writing', () => {
+    const root = document.createElement('div');
+    document.body.append(root);
+    createApp(root, createDependencies());
+
+    clickButtonByText(root, '学习 10 个短句');
+    expect(root.querySelector('[data-screen="study"]')).not.toBeNull();
+    expect(root.textContent).toContain('短句学习');
+    expect(root.querySelector('.sentence-memory-card')).not.toBeNull();
+
+    for (let index = 0; index < 10; index += 1) {
+      clickButtonByText(root, '开始回忆');
+      answerCurrentQuestion(root);
+      clickButtonByText(root, index === 9 ? '完成本轮' : '继续');
+    }
+
+    expect(root.querySelector('[data-screen="summary"]')).not.toBeNull();
+    expect(root.textContent).toContain('短句学习完成');
+  });
 });

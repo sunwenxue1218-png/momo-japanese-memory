@@ -728,6 +728,26 @@ a {
   font-weight: 700;
 }
 
+.memory-context {
+  display: inline-block;
+  margin: 7px 0 12px;
+  padding: 4px 8px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--sky-soft);
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.sentence-memory-card .memory-japanese {
+  font-size: clamp(1.75rem, 4.5vw, 3.2rem);
+  line-height: 1.55;
+}
+
+.sentence-memory-card {
+  width: min(720px, 100%);
+}
+
 .audio-button {
   display: inline-flex;
   min-height: 44px;

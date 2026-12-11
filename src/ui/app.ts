@@ -19,10 +19,13 @@ import {
 import {
   createLearningSequence,
   createMemoryCards,
+  createSentenceMemoryCards,
+  createSentenceSequence,
   createTypingSession,
   isTypingAnswerCorrect,
   type MemoryCard,
   type Question,
+  type SentenceMemoryCard,
 } from '../domain/session';
 import type { SpeechService } from '../domain/speech';
 import {
@@ -43,13 +46,13 @@ export interface AppController {
 }
 
 type Screen = 'home' | 'study' | 'practice' | 'cookbook' | 'summary';
-type PracticeMode = 'sequence' | 'topic' | 'typing';
+type PracticeMode = 'sequence' | 'topic' | 'sentence' | 'typing';
 
 interface AppState {
   screen: Screen;
   progress: ProgressState;
   questions: Question[];
-  memoryCards: MemoryCard[];
+  memoryCards: Array<MemoryCard | SentenceMemoryCard>;
   memoryIndex: number;
   questionIndex: number;
   phase: 'question' | 'correct';
@@ -239,6 +242,9 @@ export function createApp(
         dueContentIds,
       });
       state.memoryCards = [];
+    } else if (mode === 'sentence') {
+      state.questions = createSentenceSequence({ seed: questionSeed });
+      state.memoryCards = createSentenceMemoryCards(state.questions);
     } else {
       let words: WordEntry[];
       if (mode === 'topic' && topicId) {
@@ -430,6 +436,9 @@ export function createApp(
                   <span>按顺序学习 · ${nextIndex >= 0 ? `第 ${nextWord.number} 个` : '从头复习'}</span>
                   ${arrowIcon()}
                 </button>
+                <button class="secondary-button sentence-button" type="button" data-action="start-sentence">
+                  <span>学习 10 个短句</span>
+                </button>
                 <button class="secondary-button" type="button" data-action="start-typing">
                   ${pencilIcon()}
                   <span>练习中译日</span>
@@ -520,13 +529,15 @@ export function createApp(
     const group = RECIPE_GROUPS.find(
       (entry) => entry.id === currentQuestion?.groupId,
     );
+    const isSentenceCard = 'sentenceId' in card;
+    const audioId = isSentenceCard ? card.sentenceId : card.wordId;
 
     return `
       <div class="task-page study-page" data-screen="study">
         <header class="task-header">
           <button class="ghost-button" type="button" data-action="go-home">退出</button>
           <div class="step-counter">
-            <span>记忆热身</span>
+            <span>${isSentenceCard ? '短句热身' : '记忆热身'}</span>
             <div class="stamp-dots" aria-label="记忆卡进度">
               ${state.memoryCards
                 .map(
@@ -537,7 +548,7 @@ export function createApp(
             </div>
             <strong>${state.memoryIndex + 1} / ${state.memoryCards.length}</strong>
           </div>
-          <span class="header-note">${group?.name ?? '顺序学习'}</span>
+          <span class="header-note">${isSentenceCard ? '短句学习' : group?.name ?? '顺序学习'}</span>
         </header>
 
         <main class="memory-stage">
@@ -550,17 +561,25 @@ export function createApp(
             ${miniMascot()}
             <p>先造一条只有你懂的记忆小路。</p>
           </div>
-          <article class="memory-card">
+          <article class="memory-card ${isSentenceCard ? 'sentence-memory-card' : ''}">
             <span class="paper-tape">记 忆 卡</span>
             <span class="memory-number">${String(state.memoryIndex + 1).padStart(2, '0')}</span>
+            ${isSentenceCard ? '<span class="memory-context">整句 · 先听再跟读</span>' : ''}
             <p class="memory-japanese">${escapeHtml(card.japanese)}</p>
             <p class="memory-reading">${escapeHtml(card.reading)}</p>
             <p class="memory-chinese">${escapeHtml(card.chinese)}</p>
-            ${renderAudioButton(card.wordId, '听日语女声')}
-            <div class="mnemonic-box">
-              <span class="mnemonic-label">记忆钩子</span>
-              <p>${escapeHtml(card.mnemonic)}</p>
-            </div>
+            ${renderAudioButton(audioId, '听日语女声')}
+            ${
+              isSentenceCard
+                ? `<div class="mnemonic-box sentence-guide">
+                    <span class="mnemonic-label">句子记忆法</span>
+                    <p>先听完整句，再按假名分成小段跟读两遍。最后只看中文，试着把整句说出来。</p>
+                  </div>`
+                : `<div class="mnemonic-box">
+                    <span class="mnemonic-label">记忆钩子</span>
+                    <p>${escapeHtml(card.mnemonic)}</p>
+                  </div>`
+            }
           </article>
           <div class="study-actions">
             <button class="primary-button wide-button" type="button" data-action="next-study">
@@ -689,12 +708,20 @@ export function createApp(
             ${
               state.hadMistake
                 ? `<button class="secondary-button retry-button" type="button" data-action="retry-current">
-                    再学一次这个词
+                    ${state.mode === 'sentence' ? '再学一次这句' : '再学一次这个词'}
                   </button>`
                 : ''
             }
             <button class="primary-button continue-button" type="button" data-action="continue">
-              <span>${isLastQuestion ? '完成本轮' : state.mode === 'typing' ? '继续' : '继续下一个词'}</span>
+              <span>${
+                isLastQuestion
+                  ? '完成本轮'
+                  : state.mode === 'typing'
+                    ? '继续'
+                    : state.mode === 'sentence'
+                      ? '继续下一句'
+                      : '继续下一个词'
+              }</span>
               ${arrowIcon()}
             </button>
           </div>`
@@ -705,7 +732,7 @@ export function createApp(
         <header class="task-header">
           <button class="ghost-button" type="button" data-action="go-home">退出</button>
           <div class="quiz-progress">
-            <span>${state.mode === 'typing' ? '中译日专项' : group?.name}</span>
+            <span>${state.mode === 'typing' ? '中译日专项' : state.mode === 'sentence' ? '短句学习' : group?.name}</span>
             <div class="progress-track"><i style="width:${progressPercent}%"></i></div>
           </div>
           <strong>${state.questionIndex + 1} / ${state.questions.length}</strong>
@@ -719,7 +746,7 @@ export function createApp(
           }
           <div class="quiz-topline">
             <span class="sticker-count">${starIcon()} 本轮 ${state.questionIndex + (state.phase === 'correct' ? 1 : 0)}</span>
-            <span>${state.mode === 'typing' ? '看中文，写日语' : '先回忆，再看答案'}</span>
+            <span>${state.mode === 'typing' ? '看中文，写日语' : state.mode === 'sentence' ? '整句理解与默写' : '先回忆，再看答案'}</span>
           </div>
           <section class="quiz-card">
             ${
@@ -804,9 +831,21 @@ export function createApp(
     ).length;
     const nextIndex = getNextLearningIndex(state.progress);
     const nextWord = nextIndex >= 0 ? WORD_ENTRIES[nextIndex] : undefined;
+    const masteredSentences = SENTENCE_ENTRIES.filter(
+      (sentence) =>
+        (state.progress.cards[sentence.id]?.correctReviews ?? 0) >= 1,
+    ).length;
+    const summaryHeading =
+      state.mode === 'sentence'
+        ? '短句学习完成'
+        : nextWord
+          ? '可以继续往下学了'
+          : '70 个词都见过啦';
     const actionLabel =
       state.mode === 'typing'
         ? '再写一组'
+        : state.mode === 'sentence'
+          ? '复习全部短句'
         : nextWord
           ? `继续按顺序学 · 第 ${nextWord.number} 个`
           : '再复习一轮';
@@ -816,14 +855,18 @@ export function createApp(
         <main class="summary-sheet">
           <span class="paper-tape">LEARNING STICKERS</span>
           <div class="summary-mascot">${miniMascot()}</div>
-          <p class="eyebrow-sticker">本轮完成</p>
-          <h1>${nextWord ? '可以继续往下学了' : '70 个词都见过啦'}</h1>
+          <p class="eyebrow-sticker">${state.mode === 'sentence' ? '10 句完成' : '本轮完成'}</p>
+          <h1>${summaryHeading}</h1>
           <p class="summary-copy">
-            你练习了 ${state.questions.length} 个词，其中 ${state.correctFirstTry} 个首次答对。
-            已经学会的词会进入间隔复习，没有一次答对的词会继续出现。
+            ${
+              state.mode === 'sentence'
+                ? `你完整练了 ${state.questions.length} 个 PDF 短句，其中 ${state.correctFirstTry} 句首次答对。`
+                : `你练习了 ${state.questions.length} 个词，其中 ${state.correctFirstTry} 个首次答对。`
+            }
+            已经学会的内容会进入间隔复习，没有一次答对的会继续出现。
           </p>
           <div class="summary-stamps">
-            <div><strong>${masteredWords}</strong><span>累计学会</span></div>
+            <div><strong>${state.mode === 'sentence' ? masteredSentences : masteredWords}</strong><span>${state.mode === 'sentence' ? '已学短句' : '累计学会'}</span></div>
             <div><strong>${state.correctFirstTry}</strong><span>一次答对</span></div>
             <div><strong>${dueKeys.length}</strong><span>待再见</span></div>
           </div>
@@ -833,7 +876,11 @@ export function createApp(
               ${arrowIcon()}
             </button>
             <button class="secondary-button" type="button" data-action="${
-              state.mode === 'typing' ? 'start-typing' : 'start-sequence'
+              state.mode === 'typing'
+                ? 'start-typing'
+                : state.mode === 'sentence'
+                  ? 'start-sentence'
+                  : 'start-sequence'
             }">
               ${actionLabel}
             </button>
@@ -870,6 +917,7 @@ export function createApp(
     const action = actionElement.dataset.action;
 
     if (action === 'start-sequence') startLearning('sequence');
+    else if (action === 'start-sentence') startLearning('sentence');
     else if (action === 'start-topic') {
       const topicId = actionElement.dataset.topicId as GroupId | undefined;
       if (topicId) startLearning('topic', topicId);

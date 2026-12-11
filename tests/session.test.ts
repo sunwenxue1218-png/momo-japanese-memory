@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   createLearningSequence,
   createMemoryCards,
+  createSentenceMemoryCards,
+  createSentenceSequence,
   createTypingSession,
   isTypingAnswerCorrect,
 } from '../src/domain/session';
@@ -120,5 +122,24 @@ describe('continuous ordered learning sequence', () => {
         (id) => Boolean(AUDIO_DATA[id]),
       ),
     ).toBe(true);
+  });
+
+  it('covers all ten PDF sentences with learning and writing questions', () => {
+    const questions = createSentenceSequence({ seed: 21 });
+    expect(questions).toHaveLength(10);
+    expect(questions.map((question) => question.answerId)).toEqual(
+      Array.from({ length: 10 }, (_, index) => `sentence-${index + 1}`),
+    );
+    expect(new Set(questions.map((question) => question.type))).toEqual(
+      new Set(['sentence', 'typing']),
+    );
+  });
+
+  it('creates listen-read-say cards for every PDF sentence', () => {
+    const questions = createSentenceSequence({ seed: 21 });
+    const cards = createSentenceMemoryCards(questions);
+    expect(cards).toHaveLength(10);
+    expect(cards.every((card) => card.reading.length > 0)).toBe(true);
+    expect(cards.every((card) => AUDIO_DATA[card.sentenceId])).toBe(true);
   });
 });

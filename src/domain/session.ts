@@ -48,6 +48,13 @@ export interface MemoryCard {
   mnemonic: string;
 }
 
+export interface SentenceMemoryCard {
+  sentenceId: string;
+  chinese: string;
+  japanese: string;
+  reading: string;
+}
+
 type Source = WordEntry | SentenceEntry;
 
 const GROUP_QUESTION_TYPES: QuestionType[] = [
@@ -268,6 +275,39 @@ export function createMemoryCards(
       reading: word.reading,
       chinese: word.chinese,
       mnemonic: WORD_MNEMONICS[word.id],
+    };
+  });
+}
+
+export function createSentenceSequence(options: { seed: number }): Question[] {
+  const random = mulberry32(options.seed);
+  const sentenceTypes: QuestionType[] = ['sentence', 'typing'];
+  return SENTENCE_ENTRIES.map((sentence, index) =>
+    createQuestion(
+      sentenceTypes[index % sentenceTypes.length],
+      sentence,
+      random,
+      options.seed,
+      index,
+    ),
+  );
+}
+
+export function createSentenceMemoryCards(
+  questions: Question[],
+): SentenceMemoryCard[] {
+  return questions.map((question) => {
+    const sentence = SENTENCE_ENTRIES.find(
+      (entry) => entry.id === question.answerId,
+    );
+    if (!sentence) {
+      throw new Error(`Sentence not found: ${question.answerId}`);
+    }
+    return {
+      sentenceId: sentence.id,
+      chinese: sentence.chinese,
+      japanese: sentence.japanese,
+      reading: sentence.reading,
     };
   });
 }
