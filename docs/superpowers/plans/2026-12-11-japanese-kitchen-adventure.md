@@ -92,15 +92,16 @@ Expected: PASS.
 
 **Interfaces:**
 - Consumes: content arrays and group helpers from Task 1.
-- Produces: `QuestionType = 'ja-to-cn' | 'cn-to-ja' | 'kana' | 'sentence' | 'audio'`
+- Produces: `QuestionType = 'ja-to-cn' | 'cn-to-ja' | 'kana' | 'sentence' | 'audio' | 'typing'`
 - Produces: `QuestionChoice { id: string; label: string }`
-- Produces: `Question { id: string; type: QuestionType; prompt: string; promptReading?: string; audioText: string; hint: string; choices: QuestionChoice[]; answerId: string; contentIds: number[]; groupId: GroupId }`
+- Produces: `Question { id: string; type: QuestionType; prompt: string; promptReading?: string; audioText: string; hint: string; choices: QuestionChoice[]; answerId: string; answerText?: string; acceptedAnswers?: string[]; contentIds: number[]; groupId: GroupId }`
 - Produces: `createDailySession(options): Question[]`
+- Produces: `createTypingSession(options): Question[]`
 - Produces: `options` accepts `now`, `seed`, `preferredGroupId`, `dueContentIds`.
 
 - [ ] **Step 1: Write failing session tests**
 
-Assert eight questions, at least three types, no duplicate word IDs within a session, exactly one choice matching `answerId`, no duplicate choice labels, deterministic output for the same seed, and inclusion of a due preferred-group word.
+Assert eight questions, at least three types, at least one typing question, no duplicate word IDs within a session, exactly one choice matching `answerId` for choice questions, no duplicate choice labels, deterministic output for the same seed, and inclusion of a due preferred-group word. Typing sessions have six Chinese prompts and equivalent Japanese answer alternatives.
 
 - [ ] **Step 2: Run tests and verify missing-module failure**
 
@@ -110,7 +111,7 @@ Expected: FAIL because `src/domain/session.ts` does not exist.
 
 - [ ] **Step 3: Implement deterministic seeded selection and five question builders**
 
-Use a small seeded PRNG, prioritize preferred/due content, cycle through question types, and fall back to another label when a distractor duplicates an existing option.
+Use a small seeded PRNG, prioritize preferred/due content, cycle through question types, include one Chinese-to-Japanese typing question, and fall back to another label when a distractor duplicates an existing option. Accept PDF optional `お`, Japanese punctuation variants and number reading alternatives.
 
 - [ ] **Step 4: Run session tests**
 
@@ -172,7 +173,7 @@ Expected: PASS.
 
 - [ ] **Step 1: Write failing browser-flow test**
 
-Assert the home screen shows the daily mission, a practice screen has a question and four choices, a wrong answer shows a hint without ending the session, a correct answer exposes Continue, finishing eight questions opens the summary, and malformed stored JSON does not blank the app.
+Assert the home screen shows the daily mission and a separate writing mission, a choice question has four choices, a typing question shows Chinese plus an input, a wrong answer shows a hint without ending the session, a correct answer exposes Continue, finishing eight questions opens the summary, and malformed stored JSON does not blank the app.
 
 - [ ] **Step 2: Run the test and verify UI-not-found failure**
 

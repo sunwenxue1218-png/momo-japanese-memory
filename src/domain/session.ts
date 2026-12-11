@@ -13,7 +13,8 @@ export type QuestionType =
   | 'cn-to-ja'
   | 'kana'
   | 'sentence'
-  | 'audio';
+  | 'audio'
+  | 'typing';
 
 export interface QuestionChoice {
   id: string;
@@ -29,6 +30,8 @@ export interface Question {
   hint: string;
   choices: QuestionChoice[];
   answerId: string;
+  answerText?: string;
+  acceptedAnswers?: string[];
   contentIds: number[];
   groupId: GroupId;
 }
@@ -48,7 +51,7 @@ const QUESTION_TYPES: QuestionType[] = [
   'kana',
   'sentence',
   'audio',
-  'ja-to-cn',
+  'typing',
   'cn-to-ja',
   'kana',
 ];
@@ -126,6 +129,9 @@ function buildChoices(
 }
 
 function hintFor(answer: Source, type: QuestionType): string {
+  if (type === 'typing') {
+    return `读音提示：${answer.reading}`;
+  }
   if (type === 'kana') {
     return `听一听，再找带有“${answer.reading}”的选项。`;
   }
@@ -135,6 +141,53 @@ function hintFor(answer: Source, type: QuestionType): string {
   return `这个说法读作“${answer.reading}”，意思是“${answer.chinese}”。`;
 }
 
+function normalizeTyping(value: string): string {
+  return value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/[。．.！!？?、,，]/g, '');
+}
+
+function answerVariants(target: string): string[] {
+  const variants = new Set([target]);
+  const optionalMatch = target.match(/^（お）(.*)$/);
+  if (optionalMatch) {
+    variants.add(`お${optionalMatch[1]}`);
+    variants.add(optionalMatch[1]);
+  }
+  if (target === '……さん') variants.add('さん');
+  if (target === '……人') variants.add('人');
+
+  const numberReadings: Record<string, string[]> = {
+    四: ['し', 'よん'],
+    七: ['しち', 'なな'],
+    九: ['く', 'きゅう'],
+  };
+  for (const reading of numberReadings[target] ?? []) {
+    variants.add(reading);
+  }
+
+  return [...variants];
+}
+
+function acceptedAnswersFor(source: Source): string[] {
+  return [
+    ...new Set([
+      ...answerVariants(source.japanese),
+      ...answerVariants(source.reading),
+      ...source.reading.split('／'),
+    ]),
+  ];
+}
+
+export function isTypingAnswerCorrect(input: string, target: string): boolean {
+  const normalizedInput = normalizeTyping(input);
+  return answerVariants(target).some(
+    (candidate) => normalizeTyping(candidate) === normalizedInput,
+  );
+}
+
 function createQuestion(
   type: QuestionType,
   source: Source,
@@ -142,14 +195,12 @@ function createQuestion(
   seed: number,
   index: number,
 ): Question {
-  const prompt =
-    type === 'cn-to-ja'
-      ? source.chinese
-      : type === 'sentence'
-        ? source.chinese
-        : type === 'audio'
-          ? '听一听，选出对应的中文意思'
-          : source.japanese;
+  let prompt = source.japanese;
+  if (type === 'cn-to-ja' || type === 'sentence' || type === 'typing') {
+    prompt = source.chinese;
+  } else if (type === 'audio') {
+    prompt = '听一听，选出对应的中文意思';
+  }
 
   return {
     id: `${seed}-${index}-${type}-${source.id}`,
@@ -159,11 +210,39 @@ function createQuestion(
       type === 'ja-to-cn' || type === 'audio' ? source.reading : undefined,
     audioText: source.japanese,
     hint: hintFor(source, type),
-    choices: buildChoices(source, type, random),
+    choices: type === 'typing' ? [] : buildChoices(source, type, random),
     answerId: source.id,
+    answerText: type === 'typing' ? source.japanese : undefined,
+    acceptedAnswers: type === 'typing' ? acceptedAnswersFor(source) : undefined,
     contentIds: isWord(source) ? [source.number] : [],
     groupId: source.groupId,
   };
+}
+
+export function createTypingSession(options: {
+  now: Date;
+  seed: number;
+  dueContentIds: string[];
+}): Question[] {
+  const random = mulberry32(options.seed);
+  const dueIds = new Set(options.dueContentIds);
+  const dueWords = WORD_ENTRIES.filter((word) => dueIds.has(word.id));
+  const otherWords = WORD_ENTRIES.filter((word) => !dueIds.has(word.id));
+  const dueSentences = SENTENCE_ENTRIES.filter((sentence) =>
+    dueIds.has(sentence.id),
+  );
+  const otherSentences = SENTENCE_ENTRIES.filter(
+    (sentence) => !dueIds.has(sentence.id),
+  );
+  const words = [...dueWords, ...shuffle(otherWords, random)].slice(0, 4);
+  const sentences = [...dueSentences, ...shuffle(otherSentences, random)].slice(
+    0,
+    2,
+  );
+
+  return [...words, ...sentences].map((source, index) =>
+    createQuestion('typing', source, random, options.seed, index),
+  );
 }
 
 export function createDailySession(options: DailySessionOptions): Question[] {

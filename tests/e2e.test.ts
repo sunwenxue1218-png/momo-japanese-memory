@@ -1,0 +1,120 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { SENTENCE_ENTRIES, WORD_ENTRIES } from '../src/data/content';
+import { createApp, type AppDependencies } from '../src/ui/app';
+
+class MemoryStorage {
+  private values = new Map<string, string>();
+
+  getItem(key: string): string | null {
+    return this.values.get(key) ?? null;
+  }
+
+  setItem(key: string, value: string): void {
+    this.values.set(key, value);
+  }
+}
+
+function createDependencies(storage = new MemoryStorage()): AppDependencies {
+  return {
+    storage,
+    speech: {
+      canSpeak: () => false,
+      speak: () => false,
+    },
+    now: () => new Date('2026-12-11T12:00:00+08:00'),
+    seed: () => 42,
+  };
+}
+
+function clickButtonByText(root: HTMLElement, text: string): void {
+  const button = [...root.querySelectorAll<HTMLButtonElement>('button')].find(
+    (candidate) => candidate.textContent?.includes(text),
+  );
+  if (!button) throw new Error(`Button not found: ${text}`);
+  button.click();
+}
+
+function answerCurrentQuestion(root: HTMLElement): void {
+  const typingInput = root.querySelector<HTMLInputElement>('.typing-input');
+  if (typingInput) {
+    const contentKey = typingInput.dataset.contentKey;
+    const word = WORD_ENTRIES.find((entry) => entry.id === contentKey);
+    const sentence = SENTENCE_ENTRIES.find((entry) => entry.id === contentKey);
+    const answer = word?.japanese ?? sentence?.japanese;
+    if (!answer) throw new Error(`Missing typing answer for ${contentKey}`);
+    typingInput.value = answer;
+    typingInput.dispatchEvent(new Event('input', { bubbles: true }));
+    clickButtonByText(root, '检查我的答案');
+    if (root.textContent?.includes('写对了')) return;
+  }
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const choices = [
+      ...root.querySelectorAll<HTMLButtonElement>('.choice-button'),
+    ].filter((button) => !button.disabled);
+    if (choices.length === 0) break;
+    choices[0].click();
+    if (root.textContent?.includes('答对了')) return;
+  }
+  throw new Error('Could not answer current question');
+}
+
+describe('kitchen browser flow', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('runs a complete eight-question practice with retry', () => {
+    const root = document.createElement('div');
+    document.body.append(root);
+    createApp(root, createDependencies());
+
+    expect(root.textContent).toContain('今日小锅');
+    expect(root.textContent).toContain('8 道小任务');
+    expect(root.textContent).toContain('练习中译日');
+
+    clickButtonByText(root, '开始今天的小任务');
+    expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
+    expect(root.querySelectorAll('.choice-button')).toHaveLength(4);
+
+    const firstChoices = root.querySelectorAll<HTMLButtonElement>('.choice-button');
+    firstChoices[0].click();
+    if (!root.textContent?.includes('答对了')) {
+      expect(root.textContent).toContain('再看一眼');
+      expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
+    }
+
+    for (let questionIndex = 0; questionIndex < 8; questionIndex += 1) {
+      if (!root.textContent?.includes('答对了')) answerCurrentQuestion(root);
+      clickButtonByText(root, '继续');
+    }
+
+    expect(root.querySelector('[data-screen="summary"]')).not.toBeNull();
+    expect(root.textContent).toContain('今天的小厨房开饭了');
+    expect(root.textContent).toContain('8');
+  });
+
+  it('offers a dedicated Chinese-to-Japanese writing mode', () => {
+    const root = document.createElement('div');
+    document.body.append(root);
+    createApp(root, createDependencies());
+
+    clickButtonByText(root, '练习中译日');
+
+    expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
+    expect(root.querySelector('.typing-input')).not.toBeNull();
+    expect(root.textContent).toContain('写出日语');
+  });
+
+  it('keeps the home screen usable when stored data is malformed', () => {
+    const storage = new MemoryStorage();
+    storage.setItem('ichiichi-progress-v1', '{bad json');
+    const root = document.createElement('div');
+    document.body.append(root);
+
+    createApp(root, createDependencies(storage));
+
+    expect(root.textContent).toContain('今日小锅');
+    expect(root.textContent).toContain('开始今天的小任务');
+  });
+});

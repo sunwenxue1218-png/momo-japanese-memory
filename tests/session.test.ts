@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createDailySession } from '../src/domain/session';
+import {
+  createDailySession,
+  createTypingSession,
+  isTypingAnswerCorrect,
+} from '../src/domain/session';
 
 const options = {
   now: new Date('2026-12-11T12:00:00+08:00'),
@@ -20,6 +24,7 @@ describe('daily mixed session', () => {
   it('uses at least three question types', () => {
     const questions = createDailySession(options);
     expect(new Set(questions.map((question) => question.type)).size).toBeGreaterThanOrEqual(3);
+    expect(questions.some((question) => question.type === 'typing')).toBe(true);
   });
 
   it('does not repeat a word within one session', () => {
@@ -32,6 +37,11 @@ describe('daily mixed session', () => {
     const questions = createDailySession(options);
 
     for (const question of questions) {
+      if (question.type === 'typing') {
+        expect(question.choices).toHaveLength(0);
+        expect(question.answerText?.length).toBeGreaterThan(0);
+        continue;
+      }
       expect(question.choices).toHaveLength(4);
       expect(question.choices.filter((choice) => choice.id === question.answerId)).toHaveLength(1);
       expect(new Set(question.choices.map((choice) => choice.label)).size).toBe(
@@ -54,7 +64,35 @@ describe('daily mixed session', () => {
         dueContentIds: [],
       });
       expect(questions).toHaveLength(8);
-      expect(questions.every((question) => question.choices.length === 4)).toBe(true);
+      expect(
+        questions.every(
+          (question) =>
+            question.type === 'typing' || question.choices.length === 4,
+        ),
+      ).toBe(true);
     }
+  });
+
+  it('creates a six-question Chinese-to-Japanese writing session', () => {
+    const questions = createTypingSession({
+      now: options.now,
+      seed: 12,
+      dueContentIds: [],
+    });
+
+    expect(questions).toHaveLength(6);
+    expect(questions.every((question) => question.type === 'typing')).toBe(true);
+    expect(questions.every((question) => question.answerText)).toBe(true);
+    expect(
+      questions.some((question) => question.answerId.startsWith('sentence-')),
+    ).toBe(true);
+  });
+
+  it('accepts equivalent optional and punctuation variants', () => {
+    expect(isTypingAnswerCorrect('お名前。', '（お）名前')).toBe(true);
+    expect(isTypingAnswerCorrect('名前', '（お）名前')).toBe(true);
+    expect(isTypingAnswerCorrect('よん', '四')).toBe(true);
+    expect(isTypingAnswerCorrect(' し ', '四')).toBe(true);
+    expect(isTypingAnswerCorrect('ご', '四')).toBe(false);
   });
 });
