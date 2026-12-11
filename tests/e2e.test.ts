@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { SENTENCE_ENTRIES, WORD_ENTRIES } from '../src/data/content';
+import {
+  createDailySession,
+  createTypingSession,
+} from '../src/domain/session';
 import { createApp, type AppDependencies } from '../src/ui/app';
 
 class MemoryStorage {
@@ -77,12 +81,23 @@ describe('kitchen browser flow', () => {
     expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
     expect(root.querySelectorAll('.choice-button')).toHaveLength(4);
 
-    const firstChoices = root.querySelectorAll<HTMLButtonElement>('.choice-button');
-    firstChoices[0].click();
-    if (!root.textContent?.includes('答对了')) {
-      expect(root.textContent).toContain('再看一眼');
-      expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
-    }
+    const firstQuestion = createDailySession({
+      now: new Date('2026-12-11T12:00:00+08:00'),
+      seed: 43,
+      preferredGroupId: 'introduction',
+      dueContentIds: [],
+    })[0];
+    const wrongChoice = firstQuestion.choices.find(
+      (choice) => choice.id !== firstQuestion.answerId,
+    );
+    if (!wrongChoice) throw new Error('Expected a wrong choice');
+    root
+      .querySelector<HTMLButtonElement>(
+        `[data-choice-id="${wrongChoice.id}"]`,
+      )
+      ?.click();
+    expect(root.textContent).toContain('再看一眼');
+    expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
 
     for (let questionIndex = 0; questionIndex < 8; questionIndex += 1) {
       if (!root.textContent?.includes('答对了')) answerCurrentQuestion(root);
@@ -104,6 +119,54 @@ describe('kitchen browser flow', () => {
     expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
     expect(root.querySelector('.typing-input')).not.toBeNull();
     expect(root.textContent).toContain('写出日语');
+  });
+
+  it('preserves a wrong Japanese input and shows a reading hint', () => {
+    const root = document.createElement('div');
+    document.body.append(root);
+    createApp(root, createDependencies());
+
+    clickButtonByText(root, '练习中译日');
+    const question = createTypingSession({
+      now: new Date('2026-12-11T12:00:00+08:00'),
+      seed: 43,
+      dueContentIds: [],
+    })[0];
+    const input = root.querySelector<HTMLInputElement>('.typing-input');
+    if (!input) throw new Error('Typing input missing');
+    input.value = 'ちがう';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    clickButtonByText(root, '检查我的答案');
+
+    expect(root.textContent).toContain('再看一眼');
+    expect(root.textContent).toContain('读音提示');
+    expect(
+      root.querySelector<HTMLInputElement>('.typing-input')?.value,
+    ).toBe('ちがう');
+    expect(question.answerText).toBeTruthy();
+  });
+
+  it('checks a correct Japanese answer with Enter', () => {
+    const root = document.createElement('div');
+    document.body.append(root);
+    createApp(root, createDependencies());
+
+    clickButtonByText(root, '练习中译日');
+    const input = root.querySelector<HTMLInputElement>('.typing-input');
+    if (!input) throw new Error('Typing input missing');
+    const contentKey = input.dataset.contentKey;
+    const answer =
+      WORD_ENTRIES.find((entry) => entry.id === contentKey)?.japanese ??
+      SENTENCE_ENTRIES.find((entry) => entry.id === contentKey)?.japanese;
+    if (!answer) throw new Error(`Missing answer for ${contentKey}`);
+
+    input.value = answer;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    );
+
+    expect(root.textContent).toContain('写对了');
   });
 
   it('keeps the home screen usable when stored data is malformed', () => {

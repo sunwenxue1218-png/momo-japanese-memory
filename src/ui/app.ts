@@ -667,6 +667,14 @@ export function createApp(
     else if (state.screen === 'practice') root.innerHTML = renderPractice();
     else if (state.screen === 'cookbook') root.innerHTML = renderCookbook();
     else root.innerHTML = renderSummary();
+
+    if (
+      state.screen === 'practice' &&
+      state.phase === 'question' &&
+      state.questions[state.questionIndex]?.type === 'typing'
+    ) {
+      root.querySelector<HTMLInputElement>('.typing-input')?.focus();
+    }
   }
 
   function onClick(event: MouseEvent): void {
@@ -705,14 +713,25 @@ export function createApp(
     }
   }
 
+  function onKeyDown(event: KeyboardEvent): void {
+    if (event.isComposing || event.key !== 'Enter') return;
+    const target = event.target as HTMLInputElement | null;
+    if (target?.classList.contains('typing-input')) {
+      event.preventDefault();
+      handleTypingCheck();
+    }
+  }
+
   root.addEventListener('click', onClick);
   root.addEventListener('input', onInput);
+  root.addEventListener('keydown', onKeyDown);
   render();
 
   return {
     destroy() {
       root.removeEventListener('click', onClick);
       root.removeEventListener('input', onInput);
+      root.removeEventListener('keydown', onKeyDown);
     },
   };
 }
