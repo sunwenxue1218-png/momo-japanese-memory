@@ -1,4 +1,11 @@
-export type GroupId = 'introduction' | 'city' | 'weekend' | 'dates';
+export type GroupId =
+  | 'group-1'
+  | 'group-2'
+  | 'group-3'
+  | 'group-4'
+  | 'group-5'
+  | 'group-6'
+  | 'group-7';
 
 export interface WordEntry {
   id: string;
@@ -28,44 +35,65 @@ export interface RecipeGroup {
 
 export const RECIPE_GROUPS: RecipeGroup[] = [
   {
-    id: 'introduction',
-    name: '自我介绍饭团',
-    description: '身份、国家、职业和第一次见面的问候。',
+    id: 'group-1',
+    name: '我是谁',
+    description: '私、名字、国家、学校与职业。',
     startNumber: 1,
-    endNumber: 18,
+    endNumber: 10,
     color: '#C66B3D',
   },
   {
-    id: 'city',
-    name: '城市咖喱',
-    description: '生日、爱好、地点和城市里的事物。',
-    startNumber: 19,
-    endNumber: 36,
+    id: 'group-2',
+    name: '初次见面',
+    description: '老师、同事、问候与礼貌表达。',
+    startNumber: 11,
+    endNumber: 20,
     color: '#8B9D83',
   },
   {
-    id: 'weekend',
-    name: '周末松饼',
-    description: '场所、交通、生活用品和食物。',
-    startNumber: 37,
-    endNumber: 52,
+    id: 'group-3',
+    name: '我的爱好',
+    description: '生日、喜欢的事、运动与娱乐。',
+    startNumber: 21,
+    endNumber: 30,
     color: '#C08E3A',
   },
   {
-    id: 'dates',
-    name: '日期寿司',
-    description: '数字 1～10 和 1～10 日的特殊读法。',
-    startNumber: 53,
-    endNumber: 70,
+    id: 'group-4',
+    name: '去哪里',
+    description: '旅行、方位、场所和交通。',
+    startNumber: 31,
+    endNumber: 40,
     color: '#7B8E76',
+  },
+  {
+    id: 'group-5',
+    name: '身边物品',
+    description: '商店、餐厅、电子产品和食物。',
+    startNumber: 41,
+    endNumber: 50,
+    color: '#E49AAE',
+  },
+  {
+    id: 'group-6',
+    name: '数字',
+    description: '数字 1～10 和多种假名读法。',
+    startNumber: 51,
+    endNumber: 60,
+    color: '#6EA9D8',
+  },
+  {
+    id: 'group-7',
+    name: '日期',
+    description: '每月 1～10 日的特殊读法。',
+    startNumber: 61,
+    endNumber: 70,
+    color: '#9B8BC4',
   },
 ];
 
 function groupFor(number: number): GroupId {
-  if (number <= 18) return 'introduction';
-  if (number <= 36) return 'city';
-  if (number <= 52) return 'weekend';
-  return 'dates';
+  return `group-${Math.ceil(number / 10)}` as GroupId;
 }
 
 interface WordSeed {
@@ -174,61 +202,61 @@ const SENTENCE_SEEDS: Omit<SentenceEntry, 'id'>[] = [
     chinese: '我是パク。',
     japanese: '私はパクです。',
     reading: 'わたしはパクです。',
-    groupId: 'introduction',
+    groupId: 'group-1',
   },
   {
     chinese: '彼此彼此，请多关照。',
     japanese: 'こちらこそよろしくおねがいします。',
     reading: 'こちらこそよろしくおねがいします。',
-    groupId: 'introduction',
+    groupId: 'group-2',
   },
   {
     chinese: '你的名字是？',
     japanese: 'お名前は？',
     reading: 'おなまえは？',
-    groupId: 'introduction',
+    groupId: 'group-1',
   },
   {
     chinese: '我是中国人。',
     japanese: '私は中国人です。',
     reading: 'わたしはちゅうごくじんです。',
-    groupId: 'introduction',
+    groupId: 'group-1',
   },
   {
     chinese: '初次见面。',
     japanese: 'はじめまして。',
     reading: 'はじめまして。',
-    groupId: 'introduction',
+    groupId: 'group-2',
   },
   {
     chinese: '谢谢。',
     japanese: 'ありがとうございます。',
     reading: 'ありがとうございます。',
-    groupId: 'weekend',
+    groupId: 'group-3',
   },
   {
     chinese: '我的爱好是烹饪。',
     japanese: '私の趣味は料理です。',
     reading: 'わたしのしゅみはりょうりです。',
-    groupId: 'weekend',
+    groupId: 'group-3',
   },
   {
     chinese: '您来自哪个国家？',
     japanese: 'お国はどちらですか。',
     reading: 'おくにはどちらですか。',
-    groupId: 'city',
+    groupId: 'group-2',
   },
   {
     chinese: '对不起，请问……。',
     japanese: 'あのう、すみません。',
     reading: 'あのう、すみません。',
-    groupId: 'city',
+    groupId: 'group-4',
   },
   {
     chinese: '再见。',
     japanese: 'さようなら。',
     reading: 'さようなら。',
-    groupId: 'dates',
+    groupId: 'group-7',
   },
 ];
 

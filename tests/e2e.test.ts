@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { SENTENCE_ENTRIES, WORD_ENTRIES } from '../src/data/content';
 import {
-  createDailySession,
+  createLearningSequence,
   createTypingSession,
 } from '../src/domain/session';
 import { createApp, type AppDependencies } from '../src/ui/app';
@@ -68,28 +68,24 @@ describe('kitchen browser flow', () => {
     document.body.innerHTML = '';
   });
 
-  it('runs a complete eight-question practice with retry', () => {
+  it('learns one word at a time and continues without a fixed limit', () => {
     const root = document.createElement('div');
     document.body.append(root);
     createApp(root, createDependencies());
 
     expect(root.textContent).toContain('MOMO 日语记忆所');
-    expect(root.textContent).toContain('8 道小任务');
+    expect(root.textContent).toContain('不限数量');
     expect(root.textContent).toContain('练习中译日');
 
-    clickButtonByText(root, '开始今天的小任务');
+    clickButtonByText(root, '按顺序学习');
     expect(root.querySelector('[data-screen="study"]')).not.toBeNull();
-    for (let index = 0; index < 3; index += 1) {
-      clickButtonByText(root, '下一张');
-    }
+    clickButtonByText(root, '开始回忆');
     expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
     expect(root.querySelectorAll('.choice-button')).toHaveLength(4);
 
-    const firstQuestion = createDailySession({
-      now: new Date('2026-12-11T12:00:00+08:00'),
+    const firstQuestion = createLearningSequence({
       seed: 43,
-      preferredGroupId: 'introduction',
-      dueContentIds: [],
+      words: WORD_ENTRIES,
     })[0];
     const wrongChoice = firstQuestion.choices.find(
       (choice) => choice.id !== firstQuestion.answerId,
@@ -103,14 +99,10 @@ describe('kitchen browser flow', () => {
     expect(root.textContent).toContain('差一点，再看这里');
     expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
 
-    for (let questionIndex = 0; questionIndex < 8; questionIndex += 1) {
-      if (!root.textContent?.includes('答对了')) answerCurrentQuestion(root);
-      clickButtonByText(root, '继续');
-    }
-
-    expect(root.querySelector('[data-screen="summary"]')).not.toBeNull();
-    expect(root.textContent).toContain('今日任务完成');
-    expect(root.textContent).toContain('8');
+    answerCurrentQuestion(root);
+    clickButtonByText(root, '继续下一个词');
+    expect(root.querySelector('[data-screen="study"]')).not.toBeNull();
+    expect(root.textContent).toContain('02');
   });
 
   it('offers a dedicated Chinese-to-Japanese writing mode', () => {
@@ -182,7 +174,7 @@ describe('kitchen browser flow', () => {
     createApp(root, createDependencies(storage));
 
     expect(root.textContent).toContain('MOMO 日语记忆所');
-    expect(root.textContent).toContain('开始今天的小任务');
+    expect(root.textContent).toContain('按顺序学习');
   });
 
   it('shows keyword-rich memory cards before immediate retrieval', () => {
@@ -190,15 +182,13 @@ describe('kitchen browser flow', () => {
     document.body.append(root);
     createApp(root, createDependencies());
 
-    clickButtonByText(root, '开始今天的小任务');
+    clickButtonByText(root, '按顺序学习');
 
     expect(root.querySelector('[data-screen="study"]')).not.toBeNull();
     expect(root.textContent).toContain('记忆钩子');
     expect(root.querySelector('.memory-card')).not.toBeNull();
 
-    for (let index = 0; index < 3; index += 1) {
-      clickButtonByText(root, '下一张');
-    }
+    clickButtonByText(root, '开始回忆');
 
     expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
   });
@@ -218,10 +208,23 @@ describe('kitchen browser flow', () => {
       },
     });
 
-    clickButtonByText(root, '开始今天的小任务');
+    clickButtonByText(root, '按顺序学习');
     root.querySelector<HTMLElement>('[data-action="speak"]')?.click();
 
     expect(spoken.length).toBeGreaterThan(0);
     expect(spoken[0]).toMatch(/^word-/);
+  });
+
+  it('lets the learner choose a topic without locking other topics', () => {
+    const root = document.createElement('div');
+    document.body.append(root);
+    createApp(root, createDependencies());
+
+    clickButtonByText(root, '日期');
+    expect(root.querySelector('[data-screen="study"]')).not.toBeNull();
+    expect(root.textContent).toContain('日期');
+    clickButtonByText(root, '开始回忆');
+    expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
+    expect(root.textContent).toContain('一');
   });
 });

@@ -1,43 +1,48 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createDailySession,
+  createLearningSequence,
   createMemoryCards,
   createTypingSession,
   isTypingAnswerCorrect,
 } from '../src/domain/session';
 import { AUDIO_DATA } from '../src/data/audio.generated';
 import { WORD_MNEMONICS } from '../src/data/mnemonics';
+import { WORD_ENTRIES, getWordsForGroup } from '../src/data/content';
 
 const options = {
-  now: new Date('2026-12-11T12:00:00+08:00'),
   seed: 42,
-  preferredGroupId: 'introduction' as const,
-  dueContentIds: ['word-1'],
+  words: WORD_ENTRIES,
 };
 
-describe('daily mixed session', () => {
-  it('creates eight deterministic questions', () => {
-    const first = createDailySession(options);
-    const second = createDailySession(options);
+describe('continuous ordered learning sequence', () => {
+  it('creates deterministic questions in source order', () => {
+    const first = createLearningSequence(options);
+    const second = createLearningSequence(options);
 
-    expect(first).toHaveLength(8);
+    expect(first).toHaveLength(70);
     expect(first).toEqual(second);
   });
 
-  it('uses at least three question types', () => {
-    const questions = createDailySession(options);
-    expect(new Set(questions.map((question) => question.type)).size).toBeGreaterThanOrEqual(3);
+  it('uses at least four question types', () => {
+    const questions = createLearningSequence(options);
+    expect(new Set(questions.map((question) => question.type)).size).toBeGreaterThanOrEqual(4);
     expect(questions.some((question) => question.type === 'typing')).toBe(true);
   });
 
-  it('does not repeat a word within one session', () => {
-    const questions = createDailySession(options);
+  it('covers every word exactly once in order', () => {
+    const questions = createLearningSequence(options);
     const wordIds = questions.flatMap((question) => question.contentIds);
     expect(new Set(wordIds).size).toBe(wordIds.length);
+    expect(wordIds.sort((left, right) => left - right)).toEqual(
+      Array.from({ length: 70 }, (_, index) => index + 1),
+    );
+    expect(questions.map((question) => question.contentIds[0])).toEqual(
+      Array.from({ length: 70 }, (_, index) => index + 1),
+    );
   });
 
   it('has one unambiguous answer and unique choice labels', () => {
-    const questions = createDailySession(options);
+    const questions = createLearningSequence(options);
 
     for (const question of questions) {
       if (question.type === 'typing') {
@@ -53,20 +58,14 @@ describe('daily mixed session', () => {
     }
   });
 
-  it('brings due preferred-group content into the session', () => {
-    const questions = createDailySession(options);
-    expect(questions.some((question) => question.contentIds.includes(1))).toBe(true);
-  });
-
-  it('can build sessions for every recipe group', () => {
-    for (const groupId of ['introduction', 'city', 'weekend', 'dates'] as const) {
-      const questions = createDailySession({
-        now: options.now,
-        seed: 7,
-        preferredGroupId: groupId,
-        dueContentIds: [],
-      });
-      expect(questions).toHaveLength(8);
+  it('can build a chosen-topic sequence without changing word order', () => {
+    for (const groupId of ['group-1', 'group-2', 'group-3', 'group-4', 'group-5', 'group-6', 'group-7'] as const) {
+      const words = getWordsForGroup(groupId);
+      const questions = createLearningSequence({ seed: 7, words });
+      expect(questions).toHaveLength(10);
+      expect(questions.map((question) => question.contentIds[0])).toEqual(
+        words.map((word) => word.number),
+      );
       expect(
         questions.every(
           (question) =>
@@ -78,7 +77,7 @@ describe('daily mixed session', () => {
 
   it('creates a six-question Chinese-to-Japanese writing session', () => {
     const questions = createTypingSession({
-      now: options.now,
+      now: new Date('2026-12-11T12:00:00+08:00'),
       seed: 12,
       dueContentIds: [],
     });
@@ -99,12 +98,12 @@ describe('daily mixed session', () => {
     expect(isTypingAnswerCorrect('ご', '四')).toBe(false);
   });
 
-  it('builds three unique keyword-and-retrieval memory cards', () => {
-    const questions = createDailySession(options);
-    const cards = createMemoryCards(questions, 3);
+  it('builds unique keyword-and-retrieval memory cards', () => {
+    const questions = createLearningSequence(options);
+    const cards = createMemoryCards(questions, 10);
 
-    expect(cards).toHaveLength(3);
-    expect(new Set(cards.map((card) => card.wordId)).size).toBe(3);
+    expect(cards).toHaveLength(10);
+    expect(new Set(cards.map((card) => card.wordId)).size).toBe(10);
     expect(cards.every((card) => card.mnemonic.length > 4)).toBe(true);
     expect(cards.every((card) => AUDIO_DATA[card.wordId])).toBe(true);
   });

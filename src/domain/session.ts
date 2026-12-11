@@ -1,8 +1,6 @@
 import {
   SENTENCE_ENTRIES,
   WORD_ENTRIES,
-  getSentencesForGroup,
-  getWordsForGroup,
   type GroupId,
   type SentenceEntry,
   type WordEntry,
@@ -37,11 +35,9 @@ export interface Question {
   groupId: GroupId;
 }
 
-export interface DailySessionOptions {
-  now: Date;
+export interface LearningSequenceOptions {
   seed: number;
-  preferredGroupId: GroupId;
-  dueContentIds: string[];
+  words: WordEntry[];
 }
 
 export interface MemoryCard {
@@ -54,15 +50,17 @@ export interface MemoryCard {
 
 type Source = WordEntry | SentenceEntry;
 
-const QUESTION_TYPES: QuestionType[] = [
+const GROUP_QUESTION_TYPES: QuestionType[] = [
   'ja-to-cn',
   'cn-to-ja',
   'kana',
-  'sentence',
-  'audio',
   'typing',
+  'audio',
   'cn-to-ja',
   'kana',
+  'ja-to-cn',
+  'typing',
+  'audio',
 ];
 
 function mulberry32(seed: number): () => number {
@@ -256,7 +254,7 @@ export function createTypingSession(options: {
 
 export function createMemoryCards(
   questions: Question[],
-  limit = 3,
+  limit = 10,
 ): MemoryCard[] {
   const wordNumbers = Array.from(
     new Set(questions.flatMap((question) => question.contentIds)),
@@ -274,56 +272,17 @@ export function createMemoryCards(
   });
 }
 
-export function createDailySession(options: DailySessionOptions): Question[] {
+export function createLearningSequence(
+  options: LearningSequenceOptions,
+): Question[] {
   const random = mulberry32(options.seed);
-  const dueIds = new Set(options.dueContentIds);
-  const preferredWords = getWordsForGroup(options.preferredGroupId);
-  const preferredSentences = getSentencesForGroup(options.preferredGroupId);
-
-  const duePreferred = preferredWords.filter((word) => dueIds.has(word.id));
-  const dueOther = WORD_ENTRIES.filter(
-    (word) => dueIds.has(word.id) && word.groupId !== options.preferredGroupId,
-  );
-  const preferredRemaining = preferredWords.filter(
-    (word) => !dueIds.has(word.id),
-  );
-  const globalRemaining = WORD_ENTRIES.filter(
-    (word) =>
-      word.groupId !== options.preferredGroupId && !dueIds.has(word.id),
-  );
-
-  const wordQueue = [
-    ...duePreferred,
-    ...dueOther,
-    ...shuffle(preferredRemaining, random),
-    ...shuffle(globalRemaining, random),
-  ].filter(
-    (word, index, words) =>
-      words.findIndex((candidate) => candidate.id === word.id) === index,
-  );
-
-  const sentenceQueue = [
-    ...shuffle(preferredSentences, random),
-    ...shuffle(
-      SENTENCE_ENTRIES.filter(
-        (sentence) => sentence.groupId !== options.preferredGroupId,
-      ),
+  return options.words.map((word, index) =>
+    createQuestion(
+      GROUP_QUESTION_TYPES[index],
+      word,
       random,
+      options.seed,
+      index,
     ),
-  ];
-
-  let wordIndex = 0;
-  let sentenceIndex = 0;
-
-  return QUESTION_TYPES.map((type, index) => {
-    if (type === 'sentence') {
-      const sentence = sentenceQueue[sentenceIndex];
-      sentenceIndex += 1;
-      return createQuestion(type, sentence, random, options.seed, index);
-    }
-
-    const word = wordQueue[wordIndex];
-    wordIndex += 1;
-    return createQuestion(type, word, random, options.seed, index);
-  });
+  );
 }

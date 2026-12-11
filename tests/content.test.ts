@@ -49,7 +49,11 @@ describe('PDF content integrity', () => {
     });
   });
 
-  it('covers numbers 1 through 70 exactly once across recipe groups', () => {
+  it('covers all words across seven selectable topics', () => {
+    expect(RECIPE_GROUPS).toHaveLength(7);
+    expect(
+      RECIPE_GROUPS.every((group) => getWordsForGroup(group.id).length === 10),
+    ).toBe(true);
     const coveredNumbers = RECIPE_GROUPS.flatMap((group) =>
       getWordsForGroup(group.id).map((entry) => entry.number),
     );
@@ -57,7 +61,10 @@ describe('PDF content integrity', () => {
       Array.from({ length: 70 }, (_, index) => index + 1),
     );
     expect(
-      RECIPE_GROUPS.every((group) => getSentencesForGroup(group.id).length > 0),
-    ).toBe(true);
+      RECIPE_GROUPS.reduce(
+        (total, group) => total + getSentencesForGroup(group.id).length,
+        0,
+      ),
+    ).toBe(10);
   });
 });

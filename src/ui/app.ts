@@ -4,18 +4,20 @@ import {
   WORD_ENTRIES,
   getWordsForGroup,
   type GroupId,
+  type WordEntry,
 } from '../data/content';
 import { WORD_MNEMONICS } from '../data/mnemonics';
 import {
   getDueContentKeys,
   getGroupProgress,
+  getNextLearningIndex,
   rateContent,
   recordSession,
   resetProgress,
   type ProgressState,
 } from '../domain/progress';
 import {
-  createDailySession,
+  createLearningSequence,
   createMemoryCards,
   createTypingSession,
   isTypingAnswerCorrect,
@@ -41,7 +43,7 @@ export interface AppController {
 }
 
 type Screen = 'home' | 'study' | 'practice' | 'cookbook' | 'summary';
-type PracticeMode = 'daily' | 'typing';
+type PracticeMode = 'sequence' | 'topic' | 'typing';
 
 interface AppState {
   screen: Screen;
@@ -57,7 +59,6 @@ interface AppState {
   correctFirstTry: number;
   mode: PracticeMode;
   sessionGroupId: GroupId;
-  newlyUnlockedGroup?: GroupId;
   speechNotice: boolean;
 }
 
@@ -204,7 +205,7 @@ export function createApp(
     hadMistake: false,
     disabledChoiceIds: [],
     correctFirstTry: 0,
-    mode: 'daily',
+    mode: 'sequence',
     sessionGroupId: RECIPE_GROUPS[0].id,
     speechNotice: false,
   };
@@ -217,50 +218,59 @@ export function createApp(
     }
   }
 
-  function currentGroup(): GroupId {
-    const openGroup = RECIPE_GROUPS.find(
-      (group) =>
-        !getGroupProgress(state.progress, group.id, now()).unlocked,
-    );
-    return openGroup?.id ?? RECIPE_GROUPS[0].id;
-  }
-
   function suggestedWords(limit = 3) {
-    const groupWords = getWordsForGroup(currentGroup());
-    const dueIds = new Set(getDueContentKeys(state.progress, now()));
-    return [...groupWords]
-      .sort((left, right) => {
-        const leftCard = state.progress.cards[left.id];
-        const rightCard = state.progress.cards[right.id];
-        const leftScore =
-          (dueIds.has(left.id) ? 0 : leftCard ? 2 : 1) + left.number / 1000;
-        const rightScore =
-          (dueIds.has(right.id) ? 0 : rightCard ? 2 : 1) + right.number / 1000;
-        return leftScore - rightScore;
-      })
-      .slice(0, limit);
+    const nextIndex = getNextLearningIndex(state.progress);
+    const start = nextIndex >= 0 ? nextIndex : 0;
+    return WORD_ENTRIES.slice(start, start + limit);
   }
 
-  function startPractice(mode: PracticeMode): void {
+  function startLearning(
+    mode: PracticeMode,
+    topicId?: GroupId,
+  ): void {
     sessionOrdinal += 1;
     const questionSeed = seed() + sessionOrdinal;
     const dueContentIds = getDueContentKeys(state.progress, now());
-    state.sessionGroupId = currentGroup();
-    state.questions =
-      mode === 'daily'
-        ? createDailySession({
-            now: now(),
-            seed: questionSeed,
-            preferredGroupId: state.sessionGroupId,
-            dueContentIds,
-          })
-        : createTypingSession({
-            now: now(),
-            seed: questionSeed,
-            dueContentIds,
-          });
-    state.memoryCards =
-      mode === 'daily' ? createMemoryCards(state.questions, 3) : [];
+
+    if (mode === 'typing') {
+      state.questions = createTypingSession({
+        now: now(),
+        seed: questionSeed,
+        dueContentIds,
+      });
+      state.memoryCards = [];
+    } else {
+      let words: WordEntry[];
+      if (mode === 'topic' && topicId) {
+        const topicWords = getWordsForGroup(topicId);
+        const unmastered = topicWords.filter(
+          (word) =>
+            (state.progress.cards[word.id]?.correctReviews ?? 0) < 1,
+        );
+        words = unmastered.length > 0 ? unmastered : topicWords;
+      } else {
+        const nextIndex = getNextLearningIndex(state.progress);
+        const remaining =
+          nextIndex >= 0 ? WORD_ENTRIES.slice(nextIndex) : [];
+        const dueIds = new Set(dueContentIds);
+        words =
+          remaining.length > 0
+            ? remaining
+            : WORD_ENTRIES.filter((word) => dueIds.has(word.id));
+        if (words.length === 0) words = WORD_ENTRIES;
+      }
+      state.questions = createLearningSequence({
+        seed: questionSeed,
+        words,
+      });
+      state.memoryCards = createMemoryCards(
+        state.questions,
+        state.questions.length,
+      );
+    }
+
+    state.sessionGroupId =
+      topicId ?? state.questions[0]?.groupId ?? RECIPE_GROUPS[0].id;
     state.memoryIndex = 0;
     state.mode = mode;
     state.questionIndex = 0;
@@ -269,18 +279,13 @@ export function createApp(
     state.hadMistake = false;
     state.disabledChoiceIds = [];
     state.correctFirstTry = 0;
-    state.newlyUnlockedGroup = undefined;
     state.speechNotice = false;
-    state.screen = mode === 'daily' ? 'study' : 'practice';
+    state.screen = mode === 'typing' ? 'practice' : 'study';
     render();
   }
 
   function nextMemoryCard(): void {
-    if (state.memoryIndex >= state.memoryCards.length - 1) {
-      state.screen = 'practice';
-    } else {
-      state.memoryIndex += 1;
-    }
+    state.screen = 'practice';
     render();
   }
 
@@ -300,24 +305,20 @@ export function createApp(
   }
 
   function finishPractice(): void {
-    const groupBefore = getGroupProgress(
-      state.progress,
-      state.sessionGroupId,
-      now(),
-    ).unlocked;
-    state.progress = recordSession(
-      state.progress,
-      state.sessionGroupId,
-      Array.from(new Set(state.questions.map((question) => question.type))),
-      now(),
-    );
-    const groupAfter = getGroupProgress(
-      state.progress,
-      state.sessionGroupId,
-      now(),
-    ).unlocked;
-    state.newlyUnlockedGroup =
-      !groupBefore && groupAfter ? state.sessionGroupId : undefined;
+    const typesByGroup = new Map<GroupId, Set<Question['type']>>();
+    for (const question of state.questions) {
+      const types = typesByGroup.get(question.groupId) ?? new Set();
+      types.add(question.type);
+      typesByGroup.set(question.groupId, types);
+    }
+    for (const [groupId, types] of typesByGroup) {
+      state.progress = recordSession(
+        state.progress,
+        groupId,
+        [...types],
+        now(),
+      );
+    }
     persist();
     state.screen = 'summary';
     render();
@@ -330,10 +331,21 @@ export function createApp(
       return;
     }
     state.questionIndex += 1;
+    state.memoryIndex += 1;
     state.phase = 'question';
     state.typingValue = '';
     state.hadMistake = false;
     state.disabledChoiceIds = [];
+    state.screen = state.mode === 'typing' ? 'practice' : 'study';
+    render();
+  }
+
+  function repeatCurrentWord(): void {
+    state.phase = 'question';
+    state.hadMistake = false;
+    state.disabledChoiceIds = [];
+    state.typingValue = '';
+    state.screen = state.mode === 'typing' ? 'practice' : 'study';
     render();
   }
 
@@ -374,12 +386,12 @@ export function createApp(
 
   function renderHome(): string {
     const dueKeys = getDueContentKeys(state.progress, now());
-    const practicedWords = WORD_ENTRIES.filter(
-      (word) => state.progress.cards[word.id]?.reps > 0,
+    const masteredWords = WORD_ENTRIES.filter(
+      (word) =>
+        (state.progress.cards[word.id]?.correctReviews ?? 0) >= 1,
     ).length;
-    const unlocked = RECIPE_GROUPS.filter(
-      (group) => getGroupProgress(state.progress, group.id, now()).unlocked,
-    ).length;
+    const nextIndex = getNextLearningIndex(state.progress);
+    const nextWord = nextIndex >= 0 ? WORD_ENTRIES[nextIndex] : WORD_ENTRIES[0];
     const previewWords = suggestedWords(3);
     const today = new Intl.DateTimeFormat('zh-CN', {
       month: 'long',
@@ -405,17 +417,17 @@ export function createApp(
         <main class="home-main">
           <section class="home-hero">
             <div class="hero-copy">
-              <span class="eyebrow-sticker">今日任务 · 约 5 分钟</span>
+              <span class="eyebrow-sticker">按顺序学习 · 不限时间 · 不限数量</span>
               <h1>
-                <span>今天记住 3 个，</span>
-                <span class="pink-title">马上考自己。</span>
+                <span>学会一个，</span>
+                <span class="pink-title">就继续下一个。</span>
               </h1>
               <p class="hero-description">
-                先看图和联想钩子，再合上答案回忆。答错不扣分，系统会在快要忘记时把它带回来。
+                默认从第 1 个词开始按顺序学，答对就自动前进。也可以随时选一个主题，先学自己最想记的词。
               </p>
               <div class="hero-actions">
-                <button class="primary-button" type="button" data-action="start-daily">
-                  <span>开始今天的小任务</span>
+                <button class="primary-button" type="button" data-action="start-sequence">
+                  <span>按顺序学习 · ${nextIndex >= 0 ? `第 ${nextWord.number} 个` : '从头复习'}</span>
                   ${arrowIcon()}
                 </button>
                 <button class="secondary-button" type="button" data-action="start-typing">
@@ -423,14 +435,34 @@ export function createApp(
                   <span>练习中译日</span>
                 </button>
               </div>
-              <ol class="method-strip" aria-label="今日学习步骤">
+              <div class="topic-picker" aria-label="选择主要学习的主题">
+                <span>我想先学：</span>
+                ${RECIPE_GROUPS.map((group) => {
+                  const progress = getGroupProgress(
+                    state.progress,
+                    group.id,
+                    now(),
+                  );
+                  return `
+                    <button
+                      class="topic-button"
+                      type="button"
+                      data-action="start-topic"
+                      data-topic-id="${group.id}"
+                    >
+                      <span>${group.name}</span>
+                      <small>${progress.masteredWords}/${progress.totalWords}</small>
+                    </button>`;
+                }).join('')}
+              </div>
+              <ol class="method-strip" aria-label="学习步骤">
                 <li><b>01</b><span>看卡听音</span></li>
                 <li><b>02</b><span>合上答案</span></li>
                 <li><b>03</b><span>错题再见</span></li>
               </ol>
             </div>
 
-            <div class="hero-collage" aria-label="今天建议记忆的词汇">
+            <div class="hero-collage" aria-label="本组建议记忆的词汇">
               <div class="mascot-scene">
                 ${mascotIllustration()}
                 <div class="mascot-bubble">
@@ -459,21 +491,21 @@ export function createApp(
 
           <section class="home-dashboard" aria-label="学习概况">
             <div class="dashboard-stat">
-              <span>记忆贴纸</span>
-              <strong>${practicedWords}<small> / 70</small></strong>
+              <span>已经学会</span>
+              <strong>${masteredWords}<small> / 70</small></strong>
             </div>
             <div class="dashboard-stat">
               <span>待复习</span>
               <strong>${dueKeys.length}</strong>
             </div>
             <div class="dashboard-stat">
-              <span>完成菜谱</span>
-              <strong>${unlocked}<small> / 4</small></strong>
+              <span>下一个</span>
+              <strong>${nextIndex >= 0 ? nextWord.number : '复习'}</strong>
             </div>
             <div class="dashboard-note">
-              <span>8 道小任务</span>
-              <span>3 张关键词记忆卡</span>
-              <span>至少 1 道中译日默写</span>
+              <span>按词条顺序学习</span>
+              <span>学会即可继续</span>
+              <span>主题可自由选择</span>
             </div>
             <button class="ink-link" type="button" data-action="reset-progress">清空本机进度</button>
           </section>
@@ -484,7 +516,10 @@ export function createApp(
   function renderStudy(): string {
     const card = state.memoryCards[state.memoryIndex];
     if (!card) return renderPractice();
-    const isLast = state.memoryIndex === state.memoryCards.length - 1;
+    const currentQuestion = state.questions[state.questionIndex];
+    const group = RECIPE_GROUPS.find(
+      (entry) => entry.id === currentQuestion?.groupId,
+    );
 
     return `
       <div class="task-page study-page" data-screen="study">
@@ -502,7 +537,7 @@ export function createApp(
             </div>
             <strong>${state.memoryIndex + 1} / ${state.memoryCards.length}</strong>
           </div>
-          <span class="header-note">关键词 + 立即提取</span>
+          <span class="header-note">${group?.name ?? '顺序学习'}</span>
         </header>
 
         <main class="memory-stage">
@@ -529,7 +564,7 @@ export function createApp(
           </article>
           <div class="study-actions">
             <button class="primary-button wide-button" type="button" data-action="next-study">
-              <span>${isLast ? '下一张：开始回忆' : '下一张'}</span>
+              <span>开始回忆</span>
               ${arrowIcon()}
             </button>
             <p>看一眼 → 想画面 → 听一遍，然后马上接受挑战。</p>
@@ -615,8 +650,9 @@ export function createApp(
   function renderPractice(): string {
     const question = state.questions[state.questionIndex];
     if (!question) return renderHome();
+    const isLastQuestion = state.questionIndex >= state.questions.length - 1;
     const group = RECIPE_GROUPS.find(
-      (entry) => entry.id === state.sessionGroupId,
+      (entry) => entry.id === question.groupId,
     );
     const word = wordForQuestion(question);
     const sentence = sentenceForQuestion(question);
@@ -650,8 +686,15 @@ export function createApp(
                 : ''
             }
             ${renderAudioButton(question.answerId, '再听一遍')}
+            ${
+              state.hadMistake
+                ? `<button class="secondary-button retry-button" type="button" data-action="retry-current">
+                    再学一次这个词
+                  </button>`
+                : ''
+            }
             <button class="primary-button continue-button" type="button" data-action="continue">
-              <span>继续</span>
+              <span>${isLastQuestion ? '完成本轮' : state.mode === 'typing' ? '继续' : '继续下一个词'}</span>
               ${arrowIcon()}
             </button>
           </div>`
@@ -710,7 +753,7 @@ export function createApp(
           <div class="notebook-title">
             <span class="eyebrow-sticker">70 个词 · 10 句话</span>
             <h1>把难记的词，贴上声音和画面。</h1>
-            <p>每组都能点开听发音。带粉色“待复习”贴纸的词，会优先回到下次任务。</p>
+            <p>每个主题都能点开听发音。带粉色“待复习”贴纸的词，会优先回到下次任务。</p>
           </div>
           <div class="binder-list">
             ${RECIPE_GROUPS.map((group, index) => {
@@ -755,23 +798,32 @@ export function createApp(
 
   function renderSummary(): string {
     const dueKeys = getDueContentKeys(state.progress, now());
-    const unlockedGroup = state.newlyUnlockedGroup
-      ? RECIPE_GROUPS.find((group) => group.id === state.newlyUnlockedGroup)
-      : undefined;
+    const masteredWords = WORD_ENTRIES.filter(
+      (word) =>
+        (state.progress.cards[word.id]?.correctReviews ?? 0) >= 1,
+    ).length;
+    const nextIndex = getNextLearningIndex(state.progress);
+    const nextWord = nextIndex >= 0 ? WORD_ENTRIES[nextIndex] : undefined;
+    const actionLabel =
+      state.mode === 'typing'
+        ? '再写一组'
+        : nextWord
+          ? `继续按顺序学 · 第 ${nextWord.number} 个`
+          : '再复习一轮';
 
     return `
       <div class="summary-page" data-screen="summary">
         <main class="summary-sheet">
-          <span class="paper-tape">TODAY'S STICKERS</span>
+          <span class="paper-tape">LEARNING STICKERS</span>
           <div class="summary-mascot">${miniMascot()}</div>
-          <p class="eyebrow-sticker">今日任务完成</p>
-          <h1>${unlockedGroup ? `新食谱：${unlockedGroup.name}` : '这一页，贴满了。'}</h1>
+          <p class="eyebrow-sticker">本轮完成</p>
+          <h1>${nextWord ? '可以继续往下学了' : '70 个词都见过啦'}</h1>
           <p class="summary-copy">
-            你完成了 ${state.questions.length} 道回忆题，其中 ${state.correctFirstTry} 道一次答对。
-            需要再见面的词已经排进下一次复习。
+            你练习了 ${state.questions.length} 个词，其中 ${state.correctFirstTry} 个首次答对。
+            已经学会的词会进入间隔复习，没有一次答对的词会继续出现。
           </p>
           <div class="summary-stamps">
-            <div><strong>${state.questions.length}</strong><span>完成题数</span></div>
+            <div><strong>${masteredWords}</strong><span>累计学会</span></div>
             <div><strong>${state.correctFirstTry}</strong><span>一次答对</span></div>
             <div><strong>${dueKeys.length}</strong><span>待再见</span></div>
           </div>
@@ -781,9 +833,9 @@ export function createApp(
               ${arrowIcon()}
             </button>
             <button class="secondary-button" type="button" data-action="${
-              state.mode === 'typing' ? 'start-typing' : 'start-daily'
+              state.mode === 'typing' ? 'start-typing' : 'start-sequence'
             }">
-              ${state.mode === 'typing' ? '再写一组' : '再记一轮'}
+              ${actionLabel}
             </button>
           </div>
         </main>
@@ -817,8 +869,11 @@ export function createApp(
     if (!actionElement) return;
     const action = actionElement.dataset.action;
 
-    if (action === 'start-daily') startPractice('daily');
-    else if (action === 'start-typing') startPractice('typing');
+    if (action === 'start-sequence') startLearning('sequence');
+    else if (action === 'start-topic') {
+      const topicId = actionElement.dataset.topicId as GroupId | undefined;
+      if (topicId) startLearning('topic', topicId);
+    } else if (action === 'start-typing') startLearning('typing');
     else if (action === 'next-study') nextMemoryCard();
     else if (action === 'open-cookbook') {
       state.screen = 'cookbook';
@@ -827,6 +882,7 @@ export function createApp(
       state.screen = 'home';
       render();
     } else if (action === 'continue') continuePractice();
+    else if (action === 'retry-current') repeatCurrentWord();
     else if (action === 'speak') speakFromElement(actionElement);
     else if (action === 'check-typing') handleTypingCheck();
     else if (action === 'answer') {

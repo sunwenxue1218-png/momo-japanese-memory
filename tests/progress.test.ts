@@ -3,6 +3,7 @@ import {
   createInitialProgress,
   getDueContentKeys,
   getGroupProgress,
+  getNextLearningIndex,
   rateContent,
   recordSession,
   resetProgress,
@@ -78,25 +79,46 @@ describe('FSRS progress', () => {
     );
   });
 
-  it('unlocks a recipe after two sessions with different question types', () => {
-    let state = recordSession(
-      createInitialProgress(),
-      'introduction',
-      ['ja-to-cn', 'kana'],
-      now,
-    );
-    expect(getGroupProgress(state, 'introduction').unlocked).toBe(false);
-
-    state = recordSession(
-      state,
-      'introduction',
-      ['cn-to-ja', 'ja-to-cn'],
-      now,
-    );
-    expect(getGroupProgress(state, 'introduction')).toMatchObject({
-      sessions: 2,
-      unlocked: true,
+  it('tracks topic mastery without locking other topics', () => {
+    let state = createInitialProgress();
+    for (let number = 1; number <= 9; number += 1) {
+      state = rateContent(
+        state,
+        `word-${number}`,
+        { firstAttemptCorrect: true },
+        now,
+      );
+    }
+    expect(getGroupProgress(state, 'group-1')).toMatchObject({
+      mastered: false,
+      masteredWords: 9,
     });
+    expect(getGroupProgress(state, 'group-2').masteredWords).toBe(0);
+
+    state = rateContent(
+      state,
+      'word-10',
+      { firstAttemptCorrect: true },
+      now,
+    );
+    expect(getGroupProgress(state, 'group-1')).toMatchObject({
+      mastered: true,
+      masteredWords: 10,
+    });
+    expect(getNextLearningIndex(state)).toBe(10);
+  });
+
+  it('does not master a word when answers follow a mistake', () => {
+    let state = createInitialProgress();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      state = rateContent(
+        state,
+        'word-1',
+        { firstAttemptCorrect: false },
+        now,
+      );
+    }
+    expect(getGroupProgress(state, 'group-1').masteredWords).toBe(0);
   });
 
   it('lists due content keys for review', () => {
@@ -117,14 +139,31 @@ describe('FSRS progress', () => {
     expect(loadProgress(storage, 'progress')).toEqual(createInitialProgress());
   });
 
+  it('preserves old word progress when upgrading the storage format', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      'progress',
+      JSON.stringify({
+        version: 1,
+        cards: { 'word-1': { lastRating: 'good' } },
+        totalReviews: 1,
+      }),
+    );
+
+    const loaded = loadProgress(storage, 'progress');
+
+    expect(loaded.version).toBe(2);
+    expect(getGroupProgress(loaded, 'group-1').masteredWords).toBe(1);
+  });
+
   it('resets every progress field', () => {
     const changed = recordSession(
       createInitialProgress(),
-      'city',
+      'group-2',
       ['audio'],
       now,
     );
     expect(resetProgress()).toEqual(createInitialProgress());
-    expect(changed.groupSessions.city).toBe(1);
+    expect(changed.groupSessions['group-2']).toBe(1);
   });
 });
