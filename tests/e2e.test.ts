@@ -48,7 +48,7 @@ function answerCurrentQuestion(root: HTMLElement): void {
     if (!answer) throw new Error(`Missing typing answer for ${contentKey}`);
     typingInput.value = answer;
     typingInput.dispatchEvent(new Event('input', { bubbles: true }));
-    clickButtonByText(root, '检查我的答案');
+    clickButtonByText(root, '检查答案');
     if (root.textContent?.includes('写对了')) return;
   }
 
@@ -73,11 +73,15 @@ describe('kitchen browser flow', () => {
     document.body.append(root);
     createApp(root, createDependencies());
 
-    expect(root.textContent).toContain('今日小锅');
+    expect(root.textContent).toContain('MOMO 日语记忆所');
     expect(root.textContent).toContain('8 道小任务');
     expect(root.textContent).toContain('练习中译日');
 
     clickButtonByText(root, '开始今天的小任务');
+    expect(root.querySelector('[data-screen="study"]')).not.toBeNull();
+    for (let index = 0; index < 3; index += 1) {
+      clickButtonByText(root, '下一张');
+    }
     expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
     expect(root.querySelectorAll('.choice-button')).toHaveLength(4);
 
@@ -96,7 +100,7 @@ describe('kitchen browser flow', () => {
         `[data-choice-id="${wrongChoice.id}"]`,
       )
       ?.click();
-    expect(root.textContent).toContain('再看一眼');
+    expect(root.textContent).toContain('差一点，再看这里');
     expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
 
     for (let questionIndex = 0; questionIndex < 8; questionIndex += 1) {
@@ -105,7 +109,7 @@ describe('kitchen browser flow', () => {
     }
 
     expect(root.querySelector('[data-screen="summary"]')).not.toBeNull();
-    expect(root.textContent).toContain('今天的小厨房开饭了');
+    expect(root.textContent).toContain('今日任务完成');
     expect(root.textContent).toContain('8');
   });
 
@@ -118,7 +122,7 @@ describe('kitchen browser flow', () => {
 
     expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
     expect(root.querySelector('.typing-input')).not.toBeNull();
-    expect(root.textContent).toContain('写出日语');
+    expect(root.textContent).toContain('写出对应的日语');
   });
 
   it('preserves a wrong Japanese input and shows a reading hint', () => {
@@ -136,9 +140,9 @@ describe('kitchen browser flow', () => {
     if (!input) throw new Error('Typing input missing');
     input.value = 'ちがう';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    clickButtonByText(root, '检查我的答案');
+    clickButtonByText(root, '检查答案');
 
-    expect(root.textContent).toContain('再看一眼');
+    expect(root.textContent).toContain('差一点，再看这里');
     expect(root.textContent).toContain('读音提示');
     expect(
       root.querySelector<HTMLInputElement>('.typing-input')?.value,
@@ -177,7 +181,47 @@ describe('kitchen browser flow', () => {
 
     createApp(root, createDependencies(storage));
 
-    expect(root.textContent).toContain('今日小锅');
+    expect(root.textContent).toContain('MOMO 日语记忆所');
     expect(root.textContent).toContain('开始今天的小任务');
+  });
+
+  it('shows keyword-rich memory cards before immediate retrieval', () => {
+    const root = document.createElement('div');
+    document.body.append(root);
+    createApp(root, createDependencies());
+
+    clickButtonByText(root, '开始今天的小任务');
+
+    expect(root.querySelector('[data-screen="study"]')).not.toBeNull();
+    expect(root.textContent).toContain('记忆钩子');
+    expect(root.querySelector('.memory-card')).not.toBeNull();
+
+    for (let index = 0; index < 3; index += 1) {
+      clickButtonByText(root, '下一张');
+    }
+
+    expect(root.querySelector('[data-screen="practice"]')).not.toBeNull();
+  });
+
+  it('plays a bundled audio asset instead of relying on system speech', () => {
+    const spoken: string[] = [];
+    const root = document.createElement('div');
+    document.body.append(root);
+    createApp(root, {
+      ...createDependencies(),
+      speech: {
+        canSpeak: () => true,
+        speak: (contentId) => {
+          spoken.push(contentId);
+          return true;
+        },
+      },
+    });
+
+    clickButtonByText(root, '开始今天的小任务');
+    root.querySelector<HTMLElement>('[data-action="speak"]')?.click();
+
+    expect(spoken.length).toBeGreaterThan(0);
+    expect(spoken[0]).toMatch(/^word-/);
   });
 });

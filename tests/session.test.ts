@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   createDailySession,
+  createMemoryCards,
   createTypingSession,
   isTypingAnswerCorrect,
 } from '../src/domain/session';
+import { AUDIO_DATA } from '../src/data/audio.generated';
+import { WORD_MNEMONICS } from '../src/data/mnemonics';
 
 const options = {
   now: new Date('2026-12-11T12:00:00+08:00'),
@@ -94,5 +97,29 @@ describe('daily mixed session', () => {
     expect(isTypingAnswerCorrect('よん', '四')).toBe(true);
     expect(isTypingAnswerCorrect(' し ', '四')).toBe(true);
     expect(isTypingAnswerCorrect('ご', '四')).toBe(false);
+  });
+
+  it('builds three unique keyword-and-retrieval memory cards', () => {
+    const questions = createDailySession(options);
+    const cards = createMemoryCards(questions, 3);
+
+    expect(cards).toHaveLength(3);
+    expect(new Set(cards.map((card) => card.wordId)).size).toBe(3);
+    expect(cards.every((card) => card.mnemonic.length > 4)).toBe(true);
+    expect(cards.every((card) => AUDIO_DATA[card.wordId])).toBe(true);
+  });
+
+  it('has a mnemonic and pronunciation asset for every word', () => {
+    expect(Object.keys(WORD_MNEMONICS)).toHaveLength(70);
+    expect(
+      Array.from({ length: 70 }, (_, index) => `word-${index + 1}`).every(
+        (id) => Boolean(WORD_MNEMONICS[id]) && Boolean(AUDIO_DATA[id]),
+      ),
+    ).toBe(true);
+    expect(
+      Array.from({ length: 10 }, (_, index) => `sentence-${index + 1}`).every(
+        (id) => Boolean(AUDIO_DATA[id]),
+      ),
+    ).toBe(true);
   });
 });

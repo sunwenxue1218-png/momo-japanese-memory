@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "audio": "node scripts/generate-audio.mjs",
     "preview": "vite preview",
     "test": "vitest run"
   },

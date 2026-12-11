@@ -5,6 +5,7 @@ import {
   getWordsForGroup,
   type GroupId,
 } from '../data/content';
+import { WORD_MNEMONICS } from '../data/mnemonics';
 import {
   getDueContentKeys,
   getGroupProgress,
@@ -15,8 +16,10 @@ import {
 } from '../domain/progress';
 import {
   createDailySession,
+  createMemoryCards,
   createTypingSession,
   isTypingAnswerCorrect,
+  type MemoryCard,
   type Question,
 } from '../domain/session';
 import type { SpeechService } from '../domain/speech';
@@ -37,13 +40,15 @@ export interface AppController {
   destroy(): void;
 }
 
-type Screen = 'home' | 'practice' | 'cookbook' | 'summary';
+type Screen = 'home' | 'study' | 'practice' | 'cookbook' | 'summary';
 type PracticeMode = 'daily' | 'typing';
 
 interface AppState {
   screen: Screen;
   progress: ProgressState;
   questions: Question[];
+  memoryCards: MemoryCard[];
+  memoryIndex: number;
   questionIndex: number;
   phase: 'question' | 'correct';
   typingValue: string;
@@ -99,23 +104,39 @@ function pencilIcon(): string {
     </svg>`;
 }
 
-function potIllustration(filled = 0, total = 8): string {
-  const ingredients = Array.from({ length: total }, (_, index) => {
-    const x = 74 + (index % 4) * 24;
-    const y = 119 + Math.floor(index / 4) * 17;
-    return `<circle class="pot-ingredient ${index < filled ? 'is-filled' : ''}" cx="${x}" cy="${y}" r="7" />`;
-  }).join('');
-
+function starIcon(): string {
   return `
-    <svg class="pot-illustration" viewBox="0 0 210 180" role="img" aria-label="小锅里有 ${filled} / ${total} 份食材">
-      <path class="steam steam-one" d="M74 68c-13-17 12-24 1-42" />
-      <path class="steam steam-two" d="M103 61c-13-17 12-24 1-42" />
-      <path class="steam steam-three" d="M132 68c-13-17 12-24 1-42" />
-      <path class="pot-rim" d="M35 91h140v16c0 43-29 61-70 61S35 150 35 107V91Z" />
-      <path class="pot-body" d="M47 106h116v5c0 32-23 45-58 45s-58-13-58-45v-5Z" />
-      <path class="pot-handle" d="M35 103H21c-10 0-10 22 0 22h17M175 103h14c10 0 10 22 0 22h-17" />
-      ${ingredients}
-      <path class="pot-smile" d="M91 137c9 3 19 3 28 0" />
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m12 3 2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.4 6.8 19l1-5.8-4.3-4.1 5.9-.8L12 3Z" />
+    </svg>`;
+}
+
+function mascotIllustration(): string {
+  return `
+    <svg class="mascot" viewBox="0 0 240 220" role="img" aria-label="桃子猫拿着铅笔">
+      <path class="mascot-tail" d="M189 168c35-7 35-43 11-46-11-2-18 6-16 16" />
+      <path class="mascot-ear" d="m55 74 3-47 42 32M185 74l-4-47-41 32" />
+      <path class="mascot-ear-inner" d="m65 58 2-22 20 18M174 58l-2-22-20 18" />
+      <path class="mascot-head" d="M42 99c0-44 34-69 78-69s78 25 78 69v30c0 43-35 69-78 69s-78-26-78-69v-30Z" />
+      <path class="mascot-eye" d="M91 112c3 5 8 5 11 0M139 112c3 5 8 5 11 0" />
+      <path class="mascot-mouth" d="M115 124c3 4 8 4 11 0M120 121v5" />
+      <circle class="mascot-blush" cx="78" cy="128" r="9" />
+      <circle class="mascot-blush" cx="162" cy="128" r="9" />
+      <path class="mascot-whisker" d="M57 116h24M159 116h24M58 129l22 4M182 129l-22 4" />
+      <path class="mascot-bow" d="M164 69c14-17 35-5 22 13 17 2 17 24-2 23 3 16-20 19-24 3-14 12-31-4-19-18-10-13 10-28 23-21Z" />
+      <circle class="mascot-bow-knot" cx="164" cy="87" r="9" />
+      <path class="mascot-pencil" d="m61 184 77-63 10 12-77 63-18 7 8-19Z" />
+      <path class="mascot-pencil-tip" d="m53 203 8-19 10 12-18 7Z" />
+    </svg>`;
+}
+
+function miniMascot(): string {
+  return `
+    <svg class="mini-mascot" viewBox="0 0 120 100" aria-hidden="true">
+      <path class="mini-ear" d="m26 37 2-25 21 17M95 37l-3-25-21 17" />
+      <path class="mini-head" d="M16 49c0-23 18-36 44-36s44 13 44 36v17c0 23-19 34-44 34S16 89 16 66V49Z" />
+      <path class="mini-face" d="M47 55c2 3 5 3 7 0M68 55c2 3 5 3 7 0M56 64c3 3 5 3 8 0M60 62v4" />
+      <path class="mini-bow" d="M80 32c8-9 19-3 12 7 9 1 9 13-1 12 2 9-11 10-13 2-8 6-17-2-10-10-5-7 5-15 12-11Z" />
     </svg>`;
 }
 
@@ -123,78 +144,39 @@ function defaultStorage(): StorageLike {
   return window.localStorage;
 }
 
-function renderChoiceQuestion(
-  question: Question,
-  disabledChoiceIds: string[],
-): string {
-  return `
-    <div class="question-card" data-question-type="${question.type}">
-      <p class="eyebrow">${question.type === 'audio' ? '听一听' : question.type === 'sentence' ? '把句子对上号' : '选出正确答案'}</p>
-      ${
-        question.type === 'audio'
-          ? `
-            <button class="listen-button" type="button" data-action="speak">
-              ${speakerIcon()}
-              <span>播放日语</span>
-            </button>
-          `
-          : ''
-      }
-      <p class="question-prompt">${escapeHtml(question.prompt)}</p>
-      ${
-        question.promptReading
-          ? `<p class="question-reading">${escapeHtml(question.promptReading)}</p>`
-          : ''
-      }
-      ${
-        question.type === 'ja-to-cn'
-          ? `<p class="prompt-note">中文意思是什么？</p>`
-          : ''
-      }
-    </div>
-    <div class="choice-grid" role="group" aria-label="选项">
-      ${question.choices
-        .map(
-          (choice, index) => `
-            <button
-              class="choice-button"
-              type="button"
-              data-action="answer"
-              data-choice-id="${escapeHtml(choice.id)}"
-              ${disabledChoiceIds.includes(choice.id) ? 'disabled' : ''}
-            >
-              <span class="choice-letter">${CHOICE_LETTERS[index]}</span>
-              <span>${escapeHtml(choice.label)}</span>
-            </button>
-          `,
-        )
-        .join('')}
-    </div>`;
+function questionTypeLabel(type: Question['type']): string {
+  return {
+    'ja-to-cn': '日语 → 中文',
+    'cn-to-ja': '中文 → 日语',
+    kana: '找假名',
+    sentence: '句子理解',
+    audio: '听音选义',
+    typing: '中译日默写',
+  }[type];
 }
 
-function renderTypingQuestion(question: Question, value: string): string {
+function wordForQuestion(question: Question) {
+  return WORD_ENTRIES.find((word) => word.id === question.answerId);
+}
+
+function sentenceForQuestion(question: Question) {
+  return SENTENCE_ENTRIES.find(
+    (sentence) => sentence.id === question.answerId,
+  );
+}
+
+function renderAudioButton(contentId: string, label = '听发音'): string {
   return `
-    <div class="question-card typing-card" data-question-type="typing">
-      <p class="eyebrow">看中文，写出日语</p>
-      <p class="question-prompt">${escapeHtml(question.prompt)}</p>
-      <label class="typing-label" for="typing-answer">在下面写下日语</label>
-      <input
-        id="typing-answer"
-        class="typing-input"
-        data-content-key="${escapeHtml(question.answerId)}"
-        type="text"
-        lang="ja"
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck="false"
-        placeholder="在这里输入"
-        value="${escapeHtml(value)}"
-      />
-      <button class="check-button" type="button" data-action="check-typing">
-        检查我的答案
-      </button>
-      <p class="input-help">可以写汉字或假名；句末标点和空格不会影响判断。</p>
-    </div>`;
+    <button
+      class="audio-button"
+      type="button"
+      data-action="speak"
+      data-content-id="${escapeHtml(contentId)}"
+      aria-label="${escapeHtml(label)}"
+    >
+      ${speakerIcon()}
+      <span>${escapeHtml(label)}</span>
+    </button>`;
 }
 
 export function createApp(
@@ -210,20 +192,12 @@ export function createApp(
   const seed = dependencies.seed ?? (() => Math.floor(Date.now() / 1000));
   let sessionOrdinal = 0;
 
-  const firstOpenGroup =
-    RECIPE_GROUPS.find(
-      (group) =>
-        !getGroupProgress(
-          loadProgress(storage, STORAGE_KEY),
-          group.id,
-          now(),
-        ).unlocked,
-    )?.id ?? RECIPE_GROUPS[0].id;
-
   const state: AppState = {
     screen: 'home',
     progress: loadProgress(storage, STORAGE_KEY),
     questions: [],
+    memoryCards: [],
+    memoryIndex: 0,
     questionIndex: 0,
     phase: 'question',
     typingValue: '',
@@ -231,7 +205,7 @@ export function createApp(
     disabledChoiceIds: [],
     correctFirstTry: 0,
     mode: 'daily',
-    sessionGroupId: firstOpenGroup,
+    sessionGroupId: RECIPE_GROUPS[0].id,
     speechNotice: false,
   };
 
@@ -239,7 +213,7 @@ export function createApp(
     try {
       saveProgress(storage, STORAGE_KEY, state.progress);
     } catch {
-      // The app remains usable when storage is unavailable.
+      // Keep practising even when browser storage is unavailable.
     }
   }
 
@@ -248,12 +222,23 @@ export function createApp(
       (group) =>
         !getGroupProgress(state.progress, group.id, now()).unlocked,
     );
-    if (openGroup) return openGroup.id;
-    return [...RECIPE_GROUPS].sort(
-      (left, right) =>
-        state.progress.groupSessions[left.id] -
-        state.progress.groupSessions[right.id],
-    )[0].id;
+    return openGroup?.id ?? RECIPE_GROUPS[0].id;
+  }
+
+  function suggestedWords(limit = 3) {
+    const groupWords = getWordsForGroup(currentGroup());
+    const dueIds = new Set(getDueContentKeys(state.progress, now()));
+    return [...groupWords]
+      .sort((left, right) => {
+        const leftCard = state.progress.cards[left.id];
+        const rightCard = state.progress.cards[right.id];
+        const leftScore =
+          (dueIds.has(left.id) ? 0 : leftCard ? 2 : 1) + left.number / 1000;
+        const rightScore =
+          (dueIds.has(right.id) ? 0 : rightCard ? 2 : 1) + right.number / 1000;
+        return leftScore - rightScore;
+      })
+      .slice(0, limit);
   }
 
   function startPractice(mode: PracticeMode): void {
@@ -274,8 +259,10 @@ export function createApp(
             seed: questionSeed,
             dueContentIds,
           });
+    state.memoryCards =
+      mode === 'daily' ? createMemoryCards(state.questions, 3) : [];
+    state.memoryIndex = 0;
     state.mode = mode;
-    state.screen = 'practice';
     state.questionIndex = 0;
     state.phase = 'question';
     state.typingValue = '';
@@ -284,6 +271,16 @@ export function createApp(
     state.correctFirstTry = 0;
     state.newlyUnlockedGroup = undefined;
     state.speechNotice = false;
+    state.screen = mode === 'daily' ? 'study' : 'practice';
+    render();
+  }
+
+  function nextMemoryCard(): void {
+    if (state.memoryIndex >= state.memoryCards.length - 1) {
+      state.screen = 'practice';
+    } else {
+      state.memoryIndex += 1;
+    }
     render();
   }
 
@@ -368,10 +365,8 @@ export function createApp(
     render();
   }
 
-  function handleSpeak(): void {
-    const question = state.questions[state.questionIndex];
-    if (!question) return;
-    if (!speech.speak(question.audioText)) {
+  function handleSpeak(contentId: string): void {
+    if (!speech.speak(contentId)) {
       state.speechNotice = true;
       render();
     }
@@ -385,31 +380,38 @@ export function createApp(
     const unlocked = RECIPE_GROUPS.filter(
       (group) => getGroupProgress(state.progress, group.id, now()).unlocked,
     ).length;
+    const previewWords = suggestedWords(3);
     const today = new Intl.DateTimeFormat('zh-CN', {
       month: 'long',
       day: 'numeric',
     }).format(now());
 
     return `
-      <div class="app-shell" data-screen="home">
-        <header class="topbar">
-          <div>
-            <p class="brand">一一の日语小厨房</p>
-            <p class="date-line">${today} · 学一点，做一道</p>
+      <div class="home-page" data-screen="home">
+        <header class="site-header">
+          <a class="wordmark" href="#" data-action="go-home" aria-label="MOMO 日语记忆所首页">
+            <span class="wordmark-mark">M</span>
+            <span>MOMO 日语记忆所</span>
+          </a>
+          <div class="header-actions">
+            <span class="today-label">${today}</span>
+            <button class="ghost-button" type="button" data-action="open-cookbook">
+              ${bookIcon()}
+              <span>记忆册</span>
+            </button>
           </div>
-          <button class="icon-text-button" type="button" data-action="open-cookbook">
-            ${bookIcon()}
-            <span>食谱册</span>
-          </button>
         </header>
 
-        <main>
-          <section class="hero-grid">
+        <main class="home-main">
+          <section class="home-hero">
             <div class="hero-copy">
-              <p class="eyebrow">今日小锅</p>
-              <h1>把今天的日语，<br>煮成一道新菜。</h1>
-              <p class="lede">
-                8 道小任务，混合听、读、配对和中译日。答错不扣分，再试一次就好。
+              <span class="eyebrow-sticker">今日任务 · 约 5 分钟</span>
+              <h1>
+                <span>今天记住 3 个，</span>
+                <span class="pink-title">马上考自己。</span>
+              </h1>
+              <p class="hero-description">
+                先看图和联想钩子，再合上答案回忆。答错不扣分，系统会在快要忘记时把它带回来。
               </p>
               <div class="hero-actions">
                 <button class="primary-button" type="button" data-action="start-daily">
@@ -421,66 +423,192 @@ export function createApp(
                   <span>练习中译日</span>
                 </button>
               </div>
-              <div class="status-row" aria-label="学习概况">
-                <span><strong>${practicedWords}</strong> / 70 个词已见面</span>
-                <span><strong>${dueKeys.length}</strong> 个等待复习</span>
-                <span><strong>${unlocked}</strong> / 4 张食谱</span>
-              </div>
+              <ol class="method-strip" aria-label="今日学习步骤">
+                <li><b>01</b><span>看卡听音</span></li>
+                <li><b>02</b><span>合上答案</span></li>
+                <li><b>03</b><span>错题再见</span></li>
+              </ol>
             </div>
-            <div class="pot-stage">
-              ${potIllustration(Math.min(4, practicedWords % 9))}
-              <div class="speech-bubble">
-                <strong>${practicedWords === 0 ? '先给自己盛第一勺吧。' : '小锅一直温着呢。'}</strong>
-                <span>${dueKeys.length ? `有 ${dueKeys.length} 个词在等你。` : '今天没有到期词，先认识新朋友。'}</span>
+
+            <div class="hero-collage" aria-label="今天建议记忆的词汇">
+              <div class="mascot-scene">
+                ${mascotIllustration()}
+                <div class="mascot-bubble">
+                  <strong>先用声音抓住它</strong>
+                  <span>听到熟，再开口，再来回忆。</span>
+                </div>
+              </div>
+              <div class="word-stickers">
+                ${previewWords
+                  .map(
+                    (word, index) => `
+                      <article class="word-sticker word-sticker-${index + 1}">
+                        <span class="sticker-index">${String(word.number).padStart(2, '0')}</span>
+                        <div>
+                          <strong>${escapeHtml(word.japanese)}</strong>
+                          <small>${escapeHtml(word.reading)}</small>
+                          <span>${escapeHtml(word.chinese)}</span>
+                        </div>
+                        ${renderAudioButton(word.id, '听')}
+                      </article>`,
+                  )
+                  .join('')}
               </div>
             </div>
           </section>
 
-          <section class="recipe-section" aria-labelledby="recipe-heading">
-            <div class="section-heading">
-              <div>
-                <p class="eyebrow">料理图鉴</p>
-                <h2 id="recipe-heading">今天想翻开哪一页？</h2>
-              </div>
-              <p>每组完成两次练习，就能把食谱收进册子。</p>
+          <section class="home-dashboard" aria-label="学习概况">
+            <div class="dashboard-stat">
+              <span>记忆贴纸</span>
+              <strong>${practicedWords}<small> / 70</small></strong>
             </div>
-            <div class="recipe-grid">
-              ${RECIPE_GROUPS.map((group, index) => {
-                const progress = getGroupProgress(
-                  state.progress,
-                  group.id,
-                  now(),
-                );
-                const groupWords = getWordsForGroup(group.id);
-                return `
-                  <article class="recipe-preview recipe-tilt-${index % 3}" style="--recipe-color: ${group.color}">
-                    <div class="recipe-tape"></div>
-                    <p class="recipe-number">食谱 ${String(index + 1).padStart(2, '0')}</p>
-                    <h3>${group.name}</h3>
-                    <p>${group.description}</p>
-                    <div class="mini-progress">
-                      <span style="width:${Math.round((progress.practicedWords / groupWords.length) * 100)}%"></span>
-                    </div>
-                    <footer>
-                      <span>${progress.unlocked ? '已收集' : `${progress.sessions} / 2 次练习`}</span>
-                      <span>${progress.practicedWords} / ${groupWords.length}</span>
-                    </footer>
-                  </article>`;
-              }).join('')}
+            <div class="dashboard-stat">
+              <span>待复习</span>
+              <strong>${dueKeys.length}</strong>
             </div>
-          </section>
-
-          <section class="quiet-panel">
-            <div>
-              <p class="eyebrow">本机存档</p>
-              <h2>学习进度只留在这台设备里。</h2>
-              <p>不会上传姓名、录音或学习记录。需要重新开始时，可以从这里清空。</p>
+            <div class="dashboard-stat">
+              <span>完成菜谱</span>
+              <strong>${unlocked}<small> / 4</small></strong>
             </div>
-            <button class="text-button danger-text" type="button" data-action="reset-progress">
-              清空本机进度
-            </button>
+            <div class="dashboard-note">
+              <span>8 道小任务</span>
+              <span>3 张关键词记忆卡</span>
+              <span>至少 1 道中译日默写</span>
+            </div>
+            <button class="ink-link" type="button" data-action="reset-progress">清空本机进度</button>
           </section>
         </main>
+      </div>`;
+  }
+
+  function renderStudy(): string {
+    const card = state.memoryCards[state.memoryIndex];
+    if (!card) return renderPractice();
+    const isLast = state.memoryIndex === state.memoryCards.length - 1;
+
+    return `
+      <div class="task-page study-page" data-screen="study">
+        <header class="task-header">
+          <button class="ghost-button" type="button" data-action="go-home">退出</button>
+          <div class="step-counter">
+            <span>记忆热身</span>
+            <div class="stamp-dots" aria-label="记忆卡进度">
+              ${state.memoryCards
+                .map(
+                  (_, index) =>
+                    `<i class="${index <= state.memoryIndex ? 'is-filled' : ''}"></i>`,
+                )
+                .join('')}
+            </div>
+            <strong>${state.memoryIndex + 1} / ${state.memoryCards.length}</strong>
+          </div>
+          <span class="header-note">关键词 + 立即提取</span>
+        </header>
+
+        <main class="memory-stage">
+          ${
+            state.speechNotice
+              ? '<p class="audio-error" role="status">这一段发音暂时无法播放，请先按假名读一遍。</p>'
+              : ''
+          }
+          <div class="mascot-corner">
+            ${miniMascot()}
+            <p>先造一条只有你懂的记忆小路。</p>
+          </div>
+          <article class="memory-card">
+            <span class="paper-tape">记 忆 卡</span>
+            <span class="memory-number">${String(state.memoryIndex + 1).padStart(2, '0')}</span>
+            <p class="memory-japanese">${escapeHtml(card.japanese)}</p>
+            <p class="memory-reading">${escapeHtml(card.reading)}</p>
+            <p class="memory-chinese">${escapeHtml(card.chinese)}</p>
+            ${renderAudioButton(card.wordId, '听日语女声')}
+            <div class="mnemonic-box">
+              <span class="mnemonic-label">记忆钩子</span>
+              <p>${escapeHtml(card.mnemonic)}</p>
+            </div>
+          </article>
+          <div class="study-actions">
+            <button class="primary-button wide-button" type="button" data-action="next-study">
+              <span>${isLast ? '下一张：开始回忆' : '下一张'}</span>
+              ${arrowIcon()}
+            </button>
+            <p>看一眼 → 想画面 → 听一遍，然后马上接受挑战。</p>
+          </div>
+        </main>
+      </div>`;
+  }
+
+  function renderChoiceQuestion(
+    question: Question,
+    disabledChoiceIds: string[],
+  ): string {
+    return `
+      <div class="question-block">
+        <div class="question-meta">
+          <span>${questionTypeLabel(question.type)}</span>
+          ${renderAudioButton(question.answerId, '听发音')}
+        </div>
+        <p class="question-prompt">${escapeHtml(question.prompt)}</p>
+        ${
+          question.promptReading
+            ? `<p class="question-reading">${escapeHtml(question.promptReading)}</p>`
+            : ''
+        }
+        <div class="choice-grid" role="group" aria-label="选项">
+          ${question.choices
+            .map(
+              (choice, index) => `
+                <button
+                  class="choice-button"
+                  type="button"
+                  data-action="answer"
+                  data-choice-id="${escapeHtml(choice.id)}"
+                  ${disabledChoiceIds.includes(choice.id) ? 'disabled' : ''}
+                >
+                  <span class="choice-letter">${CHOICE_LETTERS[index]}</span>
+                  <span>${escapeHtml(choice.label)}</span>
+                </button>`,
+            )
+            .join('')}
+        </div>
+      </div>`;
+  }
+
+  function renderTypingQuestion(
+    question: Question,
+    value: string,
+    completed: boolean,
+  ): string {
+    return `
+      <div class="question-block typing-question">
+        <div class="question-meta">
+          <span>${questionTypeLabel(question.type)}</span>
+          <span class="typing-tip">输入日语汉字或假名</span>
+        </div>
+        <p class="question-prompt">${escapeHtml(question.prompt)}</p>
+        <label class="typing-label" for="typing-answer">写出对应的日语</label>
+        <input
+          id="typing-answer"
+          class="typing-input"
+          data-content-key="${escapeHtml(question.answerId)}"
+          type="text"
+          lang="ja"
+          inputmode="text"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          placeholder="在这里写"
+          value="${escapeHtml(value)}"
+          ${completed ? 'disabled' : ''}
+        />
+        ${
+          completed
+            ? ''
+            : `<button class="check-button" type="button" data-action="check-typing">
+                检查答案
+              </button>`
+        }
+        <p class="input-help">汉字或假名都可以；空格和句末标点不影响判断。</p>
       </div>`;
   }
 
@@ -490,27 +618,38 @@ export function createApp(
     const group = RECIPE_GROUPS.find(
       (entry) => entry.id === state.sessionGroupId,
     );
+    const word = wordForQuestion(question);
+    const sentence = sentenceForQuestion(question);
     const progressPercent =
       ((state.questionIndex + (state.phase === 'correct' ? 1 : 0)) /
         state.questions.length) *
       100;
-    const answeredWrong =
+    const wrongFeedback =
       state.hadMistake && state.phase === 'question'
         ? `<div class="feedback feedback-wrong" role="status">
-            <strong>再看一眼</strong>
+            <strong>差一点，再看这里</strong>
             <span>${escapeHtml(question.hint)}</span>
           </div>`
         : '';
     const correctFeedback =
       state.phase === 'correct'
         ? `<div class="feedback feedback-correct" role="status">
-            <strong>${question.type === 'typing' ? '写对了' : '答对了'}</strong>
-            <span>${escapeHtml(question.answerText ?? question.audioText)}</span>
+            <span class="stamp-badge">${starIcon()} 记忆贴纸 +1</span>
+            <strong>${question.type === 'typing' ? '写对了！' : '答对了！'}</strong>
+            <p>${escapeHtml(
+              word?.chinese ??
+                sentence?.chinese ??
+                question.promptReading ??
+                '',
+            )}</p>
             ${
-              question.promptReading
-                ? `<small>${escapeHtml(question.promptReading)}</small>`
+              word
+                ? `<p class="correct-mnemonic">${escapeHtml(
+                    WORD_MNEMONICS[word.id],
+                  )}</p>`
                 : ''
             }
+            ${renderAudioButton(question.answerId, '再听一遍')}
             <button class="primary-button continue-button" type="button" data-action="continue">
               <span>继续</span>
               ${arrowIcon()}
@@ -519,30 +658,37 @@ export function createApp(
         : '';
 
     return `
-      <div class="practice-shell" data-screen="practice">
-        <header class="practice-topbar">
-          <button class="icon-text-button" type="button" data-action="go-home">退出</button>
-          <div class="practice-progress" aria-label="练习进度">
-            <span>${state.questionIndex + 1} / ${state.questions.length}</span>
-            <div><i style="width:${progressPercent}%"></i></div>
+      <div class="task-page practice-page" data-screen="practice">
+        <header class="task-header">
+          <button class="ghost-button" type="button" data-action="go-home">退出</button>
+          <div class="quiz-progress">
+            <span>${state.mode === 'typing' ? '中译日专项' : group?.name}</span>
+            <div class="progress-track"><i style="width:${progressPercent}%"></i></div>
           </div>
-          <span class="group-chip">${group?.name ?? '中译日练习'}</span>
+          <strong>${state.questionIndex + 1} / ${state.questions.length}</strong>
         </header>
 
-        <main class="practice-main">
-          <p class="practice-kicker">${state.mode === 'typing' ? '中译日专项' : '今日小任务'}</p>
+        <main class="quiz-stage">
           ${
-            state.speechNotice || !speech.canSpeak()
-              ? `<p class="speech-fallback">当前设备没有找到日语语音。可以看着假名读音继续练习。</p>`
+            state.speechNotice
+              ? '<p class="audio-error" role="status">这一段发音暂时无法播放，请先按假名读一遍。</p>'
               : ''
           }
-          <section class="practice-card">
+          <div class="quiz-topline">
+            <span class="sticker-count">${starIcon()} 本轮 ${state.questionIndex + (state.phase === 'correct' ? 1 : 0)}</span>
+            <span>${state.mode === 'typing' ? '看中文，写日语' : '先回忆，再看答案'}</span>
+          </div>
+          <section class="quiz-card">
             ${
               question.type === 'typing'
-                ? renderTypingQuestion(question, state.typingValue)
+                ? renderTypingQuestion(
+                    question,
+                    state.typingValue,
+                    state.phase === 'correct',
+                  )
                 : renderChoiceQuestion(question, state.disabledChoiceIds)
             }
-            ${answeredWrong}
+            ${wrongFeedback}
             ${correctFeedback}
           </section>
         </main>
@@ -550,73 +696,53 @@ export function createApp(
   }
 
   function renderCookbook(): string {
+    const dueIds = new Set(getDueContentKeys(state.progress, now()));
     return `
-      <div class="app-shell cookbook-shell" data-screen="cookbook">
-        <header class="topbar">
-          <div>
-            <p class="brand">一一の食谱册</p>
-            <p class="date-line">全部内容来自本次第 1～2 课范围表</p>
+      <div class="notebook-page" data-screen="cookbook">
+        <header class="site-header">
+          <div class="wordmark">
+            <span class="wordmark-mark">M</span>
+            <span>MOMO 的日语记忆册</span>
           </div>
-          <button class="icon-text-button" type="button" data-action="go-home">回到小厨房</button>
+          <button class="ghost-button" type="button" data-action="go-home">回到首页</button>
         </header>
-        <main class="cookbook-main">
-          <div class="section-heading cookbook-heading">
-            <div>
-              <p class="eyebrow">70 个词 · 10 句话</p>
-              <h1>把生词放回灶台边。</h1>
-            </div>
-            <p>点开一页就能看日语、假名和中文。带着“待复习”标记的词，会优先回到今日小锅。</p>
+        <main class="notebook-main">
+          <div class="notebook-title">
+            <span class="eyebrow-sticker">70 个词 · 10 句话</span>
+            <h1>把难记的词，贴上声音和画面。</h1>
+            <p>每组都能点开听发音。带粉色“待复习”贴纸的词，会优先回到下次任务。</p>
           </div>
-          <div class="cookbook-list">
+          <div class="binder-list">
             ${RECIPE_GROUPS.map((group, index) => {
-              const groupWords = getWordsForGroup(group.id);
-              const groupProgress = getGroupProgress(
+              const words = getWordsForGroup(group.id);
+              const progress = getGroupProgress(
                 state.progress,
                 group.id,
                 now(),
               );
               return `
-                <details class="cookbook-recipe" style="--recipe-color:${group.color}">
+                <details class="binder-card" style="--group-color:${group.color}">
                   <summary>
-                    <span class="cookbook-index">${String(index + 1).padStart(2, '0')}</span>
-                    <span>
+                    <span class="binder-number">${String(index + 1).padStart(2, '0')}</span>
+                    <span class="binder-title">
                       <strong>${group.name}</strong>
-                      <small>${groupProgress.practicedWords} / ${groupWords.length} 个词已见面</small>
+                      <small>${group.description}</small>
                     </span>
-                    <span class="recipe-status ${groupProgress.unlocked ? 'is-unlocked' : ''}">
-                      ${groupProgress.unlocked ? '已收集' : '收集中'}
-                    </span>
+                    <span class="binder-progress">${progress.practicedWords}/${words.length}</span>
                   </summary>
-                  <div class="word-list">
-                    ${groupWords
-                      .map((word) => {
-                        const card = state.progress.cards[word.id];
-                        const due =
-                          card && new Date(card.due).getTime() <= now().getTime();
-                        return `
-                          <article class="word-row ${card ? 'has-met' : ''}">
-                            <span class="word-number">${word.number}</span>
-                            <span class="word-japanese">
+                  <div class="word-grid">
+                    ${words
+                      .map(
+                        (word) => `
+                          <article class="word-row ${dueIds.has(word.id) ? 'is-due' : ''}">
+                            <span class="word-row-number">${word.number}</span>
+                            <div>
                               <strong>${escapeHtml(word.japanese)}</strong>
                               <small>${escapeHtml(word.reading)}</small>
-                            </span>
-                            <span class="word-chinese">${escapeHtml(word.chinese)}</span>
-                            ${due ? '<span class="due-badge">待复习</span>' : ''}
-                          </article>`;
-                      })
-                      .join('')}
-                  </div>
-                  <div class="sentence-list">
-                    ${SENTENCE_ENTRIES.filter(
-                      (sentence) => sentence.groupId === group.id,
-                    )
-                      .map(
-                        (sentence) => `
-                          <p>
-                            <span>${escapeHtml(sentence.chinese)}</span>
-                            <strong>${escapeHtml(sentence.japanese)}</strong>
-                            <small>${escapeHtml(sentence.reading)}</small>
-                          </p>`,
+                              <p>${escapeHtml(word.chinese)}</p>
+                            </div>
+                            ${renderAudioButton(word.id, '听')}
+                          </article>`,
                       )
                       .join('')}
                   </div>
@@ -634,28 +760,30 @@ export function createApp(
       : undefined;
 
     return `
-      <div class="summary-shell" data-screen="summary">
-        <main class="summary-card">
-          ${potIllustration(8, 8)}
-          <p class="eyebrow">今天的小厨房开饭了</p>
-          <h1>${unlockedGroup ? `收下「${unlockedGroup.name}」！` : '这锅越煮越香了。'}</h1>
-          <p class="summary-lede">
-            你完成了 ${state.questions.length} 道题，其中 ${state.correctFirstTry} 道一次答对。需要再见面的词已经排进下次复习。
+      <div class="summary-page" data-screen="summary">
+        <main class="summary-sheet">
+          <span class="paper-tape">TODAY'S STICKERS</span>
+          <div class="summary-mascot">${miniMascot()}</div>
+          <p class="eyebrow-sticker">今日任务完成</p>
+          <h1>${unlockedGroup ? `新食谱：${unlockedGroup.name}` : '这一页，贴满了。'}</h1>
+          <p class="summary-copy">
+            你完成了 ${state.questions.length} 道回忆题，其中 ${state.correctFirstTry} 道一次答对。
+            需要再见面的词已经排进下一次复习。
           </p>
-          <div class="summary-stats">
-            <div><strong>${state.questions.length}</strong><span>完成题目</span></div>
+          <div class="summary-stamps">
+            <div><strong>${state.questions.length}</strong><span>完成题数</span></div>
             <div><strong>${state.correctFirstTry}</strong><span>一次答对</span></div>
-            <div><strong>${dueKeys.length}</strong><span>之后复习</span></div>
+            <div><strong>${dueKeys.length}</strong><span>待再见</span></div>
           </div>
           <div class="summary-actions">
             <button class="primary-button" type="button" data-action="go-home">
-              <span>回小厨房</span>
+              <span>回到记忆所</span>
               ${arrowIcon()}
             </button>
             <button class="secondary-button" type="button" data-action="${
               state.mode === 'typing' ? 'start-typing' : 'start-daily'
             }">
-              再做一${state.mode === 'typing' ? '组' : '锅'}
+              ${state.mode === 'typing' ? '再写一组' : '再记一轮'}
             </button>
           </div>
         </main>
@@ -664,6 +792,7 @@ export function createApp(
 
   function render(): void {
     if (state.screen === 'home') root.innerHTML = renderHome();
+    else if (state.screen === 'study') root.innerHTML = renderStudy();
     else if (state.screen === 'practice') root.innerHTML = renderPractice();
     else if (state.screen === 'cookbook') root.innerHTML = renderCookbook();
     else root.innerHTML = renderSummary();
@@ -677,6 +806,11 @@ export function createApp(
     }
   }
 
+  function speakFromElement(element: HTMLElement): void {
+    const contentId = element.dataset.contentId;
+    if (contentId) handleSpeak(contentId);
+  }
+
   function onClick(event: MouseEvent): void {
     const target = event.target as HTMLElement | null;
     const actionElement = target?.closest<HTMLElement>('[data-action]');
@@ -685,6 +819,7 @@ export function createApp(
 
     if (action === 'start-daily') startPractice('daily');
     else if (action === 'start-typing') startPractice('typing');
+    else if (action === 'next-study') nextMemoryCard();
     else if (action === 'open-cookbook') {
       state.screen = 'cookbook';
       render();
@@ -692,13 +827,13 @@ export function createApp(
       state.screen = 'home';
       render();
     } else if (action === 'continue') continuePractice();
-    else if (action === 'speak') handleSpeak();
+    else if (action === 'speak') speakFromElement(actionElement);
     else if (action === 'check-typing') handleTypingCheck();
     else if (action === 'answer') {
       const choiceId = actionElement.dataset.choiceId;
       if (choiceId) handleChoice(choiceId);
     } else if (action === 'reset-progress') {
-      if (window.confirm('要清空这台设备上的全部学习进度吗？')) {
+      if (window.confirm('要清空这台设备上的全部记忆进度吗？')) {
         state.progress = resetProgress();
         persist();
         render();

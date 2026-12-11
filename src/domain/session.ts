@@ -7,6 +7,7 @@ import {
   type SentenceEntry,
   type WordEntry,
 } from '../data/content';
+import { WORD_MNEMONICS } from '../data/mnemonics';
 
 export type QuestionType =
   | 'ja-to-cn'
@@ -41,6 +42,14 @@ export interface DailySessionOptions {
   seed: number;
   preferredGroupId: GroupId;
   dueContentIds: string[];
+}
+
+export interface MemoryCard {
+  wordId: string;
+  japanese: string;
+  reading: string;
+  chinese: string;
+  mnemonic: string;
 }
 
 type Source = WordEntry | SentenceEntry;
@@ -243,6 +252,26 @@ export function createTypingSession(options: {
   return [...words, ...sentences].map((source, index) =>
     createQuestion('typing', source, random, options.seed, index),
   );
+}
+
+export function createMemoryCards(
+  questions: Question[],
+  limit = 3,
+): MemoryCard[] {
+  const wordNumbers = Array.from(
+    new Set(questions.flatMap((question) => question.contentIds)),
+  ).slice(0, limit);
+
+  return wordNumbers.map((number) => {
+    const word = WORD_ENTRIES[number - 1];
+    return {
+      wordId: word.id,
+      japanese: word.japanese,
+      reading: word.reading,
+      chinese: word.chinese,
+      mnemonic: WORD_MNEMONICS[word.id],
+    };
+  });
 }
 
 export function createDailySession(options: DailySessionOptions): Question[] {

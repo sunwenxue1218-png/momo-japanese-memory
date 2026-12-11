@@ -18,7 +18,8 @@ npm.cmd run dev
 - 70 个词条：身份、国家、职业、问候、爱好、地点、交通、生活用品、食物、数字和日期。
 - 10 个短句：覆盖 PDF 第 3 页的“看中文写日语”句子练习。
 - 四张食谱：自我介绍饭团、城市咖喱、周末松饼、日期寿司。
-- 每日 8 道混合题，包含至少 1 道“看中文写日语”。
+- 每日先看 3 张“关键词 + 声音 + 联想钩子”记忆卡，再马上完成 8 道混合题。
+- 每日任务包含至少 1 道“看中文写日语”。
 - 独立的中译日练习，每次 4 个词条和 2 个短句。
 
 PDF 原表词条 52 印作“ニ”，根据数字顺序、读音“に”和释义“二”，数据中规范为“二”，序号保持不变。
@@ -36,7 +37,7 @@ PDF 原表词条 52 印作“ニ”，根据数字顺序、读音“に”和释
 
 ## 发音
 
-发音使用浏览器内置的日语语音。如果设备没有安装日语语音，页面会明确提示，并继续显示假名供认读。Windows 可在“设置 → 时间和语言 → 语言和区域”中安装日语语音。
+70 个词条和 10 个短句均内置日语女声音频，不再依赖 Windows 是否安装日语语音。点击“听发音”“听日语女声”或词条旁的“听”即可播放。
 
 ## 进度与隐私
 
@@ -57,6 +58,7 @@ npm.cmd run preview
 ## 外部依赖与参考
 
 - [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs)，MIT License：间隔复习调度。
+- [edge-tts](https://github.com/rany2/edge-tts)，LGPLv3：构建期预生成日语女声音频；运行时不依赖该工具。
 - [Vite](https://github.com/vitejs/vite)，MIT License：开发服务器和构建。
 - [vite-plugin-singlefile](https://github.com/richardtallent/vite-plugin-singlefile)，MIT License：单文件离线构建。
 - [Duolingo Japanese](https://www.duolingo.com/course/ja/en/Learn-Japanese)：短时任务和游戏化学习参考。
@@ -64,3 +66,8 @@ npm.cmd run preview
 - [Renshuu](https://www.renshuu.org/)：多题型交替和自适应练习参考。
 - [KanaTest](https://github.com/MussabPro/KanaTest)：零依赖离线网页形态参考；仓库未声明许可证，未复制其代码。
 - [YakiQuiz-Mobile](https://github.com/Rensama808/YakiQuiz-Mobile)：FSRS 回合式练习形态参考；许可证为 `NOASSERTION`，未复制其代码。
+- [Roediger & Karpicke, 2006, PMID 16507066](https://pubmed.ncbi.nlm.nih.gov/16507066/)：提取练习提高长期记忆。
+- [Soderstrom et al., 2016, PMID 26674128](https://pubmed.ncbi.nlm.nih.gov/26674128/)：提取与间隔结合对学习的重要性。
+- [Miyatsu & McDaniel, 2019, PMID 31077068](https://pubmed.ncbi.nlm.nih.gov/31077068/)：关键词联想与提取练习组合。
+- [Qu et al., 2024, PMID 38317910](https://pubmed.ncbi.nlm.nih.gov/38317910/)：关键词联想提高二语词汇提取表现。
+- [Dunlosky et al., 2013, PMID 26173288](https://pubmed.ncbi.nlm.nih.gov/26173288/)：高效学习方法综述。
