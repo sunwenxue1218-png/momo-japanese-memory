@@ -318,7 +318,7 @@ export function createLearningSequence(
   const random = mulberry32(options.seed);
   return options.words.map((word, index) =>
     createQuestion(
-      GROUP_QUESTION_TYPES[index],
+      GROUP_QUESTION_TYPES[index % GROUP_QUESTION_TYPES.length],
       word,
       random,
       options.seed,

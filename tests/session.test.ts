@@ -31,6 +31,14 @@ describe('continuous ordered learning sequence', () => {
     expect(questions.some((question) => question.type === 'typing')).toBe(true);
   });
 
+  it('cycles valid question types across the full sequence', () => {
+    const questions = createLearningSequence(options);
+    const validTypes = new Set(['ja-to-cn', 'cn-to-ja', 'kana', 'typing', 'audio']);
+    expect(questions).toHaveLength(70);
+    expect(questions.every((question) => validTypes.has(question.type))).toBe(true);
+    expect(new Set(questions.map((question) => question.type))).toEqual(validTypes);
+  });
+
   it('covers every word exactly once in order', () => {
     const questions = createLearningSequence(options);
     const wordIds = questions.flatMap((question) => question.contentIds);
